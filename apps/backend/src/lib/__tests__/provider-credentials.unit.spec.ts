@@ -149,4 +149,36 @@ describe("credentialFingerprint", () => {
     const fp = credentialFingerprint({ privateKey: "sk_super_secret_value" })
     expect(fp).not.toContain("sk_super_secret_value")
   })
+
+  /**
+   * TA6.1 — REGRESSION PIN, not new behaviour. The fingerprint sorts KEYS but
+   * not array VALUES, and `JSON.stringify` preserves array order, so this holds
+   * on the pre-change tree the moment an allowlist can be typed into a config.
+   *
+   * It is pinned because two things depend on it: `getClient_` re-keys its
+   * client cache on this hash, which is what makes an allowlist edit take
+   * effect without a restart (spec A7); and the canonical SORT at the write
+   * path (spec A3) is what stops two logically identical lists from hashing
+   * apart and fragmenting every cache keyed on the fingerprint.
+   */
+  it("discriminates configs that differ only in the carrier allowlist", () => {
+    const base = { clientId: "sky_client", clientSecret: "sky_secret" }
+
+    const none = credentialFingerprint(base)
+    const two = credentialFingerprint({ ...base, allowedCarriers: ["dhl", "fedex"] })
+    const three = credentialFingerprint({
+      ...base,
+      allowedCarriers: ["dhl", "estafeta", "fedex"],
+    })
+    const reordered = credentialFingerprint({
+      ...base,
+      allowedCarriers: ["fedex", "dhl"],
+    })
+
+    expect(new Set([none, two, three, reordered]).size).toBe(4)
+    // Order-sensitivity is WHY the stored list must be sorted at the one write
+    // path — without it, `["dhl","fedex"]` and `["fedex","dhl"]` fragment the
+    // cache for no behavioural gain.
+    expect(two).not.toBe(reordered)
+  })
 })

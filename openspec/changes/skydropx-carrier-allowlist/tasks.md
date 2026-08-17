@@ -128,16 +128,16 @@ Acceptance command for every task in this PR: `pnpm --filter @dtc/backend test:u
 
 ### Phase TA5 — Seed (row A6 · ~10 prod / ~30 test)
 
-- [ ] **TA5.1 RED** — `apps/backend/src/scripts/__tests__/seed-provider-settings.unit.spec.ts`: `SKYDROPX_ALLOWED_CARRIERS="FEDEX, dhl ,estafeta,dhl"` → stored `["dhl","estafeta","fedex"]`; **unset** → no key; **`" , , "` → no key** (this is the D6 gap — today's `buildPublicConfig` would persist `[]`); `allowedCarriers` is **NOT** in `requiredEnv`. Run → RED. → req A5
-- [ ] **TA5.2 GREEN** — `apps/backend/src/scripts/seed-provider-settings.core.ts`: add `publicEnv.allowedCarriers: "SKYDROPX_ALLOWED_CARRIERS"` (`:112-118`); `coerce.allowedCarriers` (`:121-125`) → `parseCarrierCsv`; make `buildPublicConfig` (`:167`) **skip `undefined`** — a **generic, provider-agnostic** two-line change, no carrier knowledge in the seed loop (D6). Do **NOT** add it to `requiredEnv` `:103-107`. Tests → green.
+- [x] **TA5.1 RED** — `apps/backend/src/scripts/__tests__/seed-provider-settings.unit.spec.ts`: `SKYDROPX_ALLOWED_CARRIERS="FEDEX, dhl ,estafeta,dhl"` → stored `["dhl","estafeta","fedex"]`; **unset** → no key; **`" , , "` → no key** (this is the D6 gap — today's `buildPublicConfig` would persist `[]`); `allowedCarriers` is **NOT** in `requiredEnv`. Run → RED. → req A5
+- [x] **TA5.2 GREEN** — `apps/backend/src/scripts/seed-provider-settings.core.ts`: add `publicEnv.allowedCarriers: "SKYDROPX_ALLOWED_CARRIERS"` (`:112-118`); `coerce.allowedCarriers` (`:121-125`) → `parseCarrierCsv`; make `buildPublicConfig` (`:167`) **skip `undefined`** — a **generic, provider-agnostic** two-line change, no carrier knowledge in the seed loop (D6). Do **NOT** add it to `requiredEnv` `:103-107`. Tests → green.
 
 ### Phase TA6 — Regression pins (0 production lines — do not budget any)
 
 > These two are **PINS, not RED→GREEN pairs**. They pass on `main` the moment the types allow them to compile.
 > Stated honestly so `sdd-verify` does not read a green pin as evidence of new behaviour.
 
-- [ ] **TA6.1 PIN** — `apps/backend/src/lib/__tests__/provider-credentials.unit.spec.ts`: two configs differing **only** in `allowedCarriers` produce **different** `credentialFingerprint`s; two differing only in **array order** also differ (`:111-119` sorts keys but not array values — design §0.4). This is what makes `getClient_`'s cache rebuild on an allowlist change, and what F7 depends on. → req A3, A7
-- [ ] **TA6.2 PIN** — `apps/backend/src/api/store/provider-config/__tests__/public-config.unit.spec.ts`: `buildPublicProviderConfig` output has **no skydropx key at all**, therefore no `allowedCarriers` (design §0.3 — the projection returns only `openpay`/`mercadopago`). **Zero production lines**; A1 scenario 3 ships as a pin. → req A1
+- [x] **TA6.1 PIN** — `apps/backend/src/lib/__tests__/provider-credentials.unit.spec.ts`: two configs differing **only** in `allowedCarriers` produce **different** `credentialFingerprint`s; two differing only in **array order** also differ (`:111-119` sorts keys but not array values — design §0.4). This is what makes `getClient_`'s cache rebuild on an allowlist change, and what F7 depends on. → req A3, A7
+- [x] **TA6.2 PIN** — `apps/backend/src/api/store/provider-config/__tests__/public-config.unit.spec.ts`: `buildPublicProviderConfig` output has **no skydropx key at all**, therefore no `allowedCarriers` (design §0.3 — the projection returns only `openpay`/`mercadopago`). **Zero production lines**; A1 scenario 3 ships as a pin. → req A1
 
 ### Phase TA7 — Acceptance and STATIC gates (PR A)
 

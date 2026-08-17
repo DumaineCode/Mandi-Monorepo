@@ -311,6 +311,68 @@ describe("seedFromEnv", () => {
     expect(service.created).toHaveLength(0)
   })
 
+  /**
+   * TA5 — carrier allowlist from env (spec A5).
+   *
+   * The seed is the ONLY write path with no validation layer: `seedFromEnv` →
+   * `buildPublicConfig` → `prepareProviderSettingRow` never touches
+   * `skydropxUpsertSchema` or the HTTP schemas. So the canonicalisation it
+   * applies has to be the same one the schema enforces, and a blank-ish value
+   * must produce NO KEY rather than `[]` — `[]` is a shape the upsert path
+   * normalises away and a seeded row must not be able to introduce it.
+   */
+  describe("skydropx allowlist env mapping", () => {
+    const skydropxConfig = async (
+      value: string | undefined
+    ): Promise<Record<string, unknown>> => {
+      const service = makeService()
+      await seedFromEnv(
+        service,
+        fullEnv({ SKYDROPX_ALLOWED_CARRIERS: value }),
+        makeLogger()
+      )
+      return service.created.find((r) => r.provider === "skydropx")!
+        .public_config as Record<string, unknown>
+    }
+
+    it("splits and canonicalises a CSV env value", async () => {
+      const config = await skydropxConfig("FEDEX, dhl ,estafeta,dhl")
+
+      expect(config.allowedCarriers).toEqual(["dhl", "estafeta", "fedex"])
+    })
+
+    it.each([
+      ["unset", undefined],
+      ["blank", "   "],
+      ["separators only", " , , "],
+    ])("seeds NO key when the env var is %s", async (_label, value) => {
+      const config = await skydropxConfig(value)
+
+      // Not `[]`: absent is the only shape byte-identical to a row seeded
+      // before this change (spec A5). The rest of the row still seeds normally.
+      expect(config).not.toHaveProperty("allowedCarriers")
+      expect(config.originZip).toBe("11000")
+    })
+
+    it("never makes the allowlist required — a deploy without it still seeds", async () => {
+      const service = makeService()
+      const logger = makeLogger()
+
+      const results = await seedFromEnv(
+        service,
+        fullEnv({ SKYDROPX_ALLOWED_CARRIERS: undefined }),
+        logger
+      )
+
+      expect(results.find((r) => r.provider === "skydropx")!.outcome).toBe(
+        "seeded"
+      )
+      expect(logger.warn.mock.calls.map((c) => c[0]).join(" ")).not.toContain(
+        "SKYDROPX_ALLOWED_CARRIERS"
+      )
+    })
+  })
+
   it("seeds mercadopago secrets/public without storing backendUrl", async () => {
     const service = makeService()
     await seedFromEnv(service, fullEnv(), makeLogger())

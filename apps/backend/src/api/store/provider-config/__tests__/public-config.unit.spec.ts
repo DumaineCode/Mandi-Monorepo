@@ -110,6 +110,12 @@ describe("buildPublicProviderConfig", () => {
           originEmail: "ops@mandi.mx",
           originCompany: "Mandi",
           originPhone: "5555555555",
+          // TA6.2 — REGRESSION PIN. "Non-secret" is not "publicly servable":
+          // the allowlist is admin-audience only (spec A1). This costs ZERO
+          // production lines because the projection already omits skydropx
+          // entirely; it is pinned so a future provider added to the projection
+          // cannot leak it by accident.
+          allowedCarriers: ["dhl", "estafeta", "fedex"],
         },
         encrypted_secrets: "pset.v1.iv.tag.ct",
       },
@@ -122,6 +128,10 @@ describe("buildPublicProviderConfig", () => {
     const serialized = JSON.stringify(result)
     for (const value of ["ops@mandi.mx", "Mandi", "5555555555"]) {
       expect(serialized).not.toContain(value)
+    }
+    expect(serialized).not.toContain("allowedCarriers")
+    for (const token of ["dhl", "estafeta", "fedex"]) {
+      expect(serialized).not.toContain(token)
     }
   })
 
