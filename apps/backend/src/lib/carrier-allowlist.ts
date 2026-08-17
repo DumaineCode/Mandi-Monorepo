@@ -4,15 +4,13 @@
  *
  * ZERO IMPORTS, on purpose (design D2 / §0.1). `apps/backend/tsconfig.json`
  * excludes `src/admin`, which is a separate Vite bundle, so the admin form model
- * carries its own copy of the canonicaliser and a contract test pins the two
- * against each other. Keeping this module free of imports is what makes that
- * duplication collapsible later by a single import change.
+ * carries its own copy of the canonicaliser pinned by a contract test. Keeping
+ * this module import-free is what makes that duplication collapsible later.
  *
- * Five exports rather than one `normalizeCarrierList`, because five callers need
- * DIFFERENT behaviour on the same input (§9.10): the seed needs `undefined` when
- * nothing survives, the upsert schema needs the violations rather than a
- * repaired value, the projection needs sorting only, and the quote path needs a
- * guard rather than a transform.
+ * Five exports rather than one normaliser, because five callers need DIFFERENT
+ * behaviour on the same input (§9.10): the seed needs `undefined` when nothing
+ * survives, the upsert schema needs the violations rather than a repaired value,
+ * the projection needs sorting only, and the quote path needs a guard.
  *
  * NO carrier vocabulary is defined here, ever (spec A5 / R11). Format rules are
  * account-independent and therefore shippable; membership rules are not.
@@ -21,7 +19,6 @@
 /** The single string literal for the stored/validated field name. */
 export const ALLOWED_CARRIERS_FIELD = "allowedCarriers"
 
-/** Which format rule an entry broke. */
 export type CarrierTokenRule = "empty" | "lowercase" | "untrimmed" | "duplicate"
 
 export interface CarrierTokenViolation {
@@ -42,13 +39,10 @@ export function sortCarrierTokens(tokens: readonly string[]): string[] {
 /**
  * trim → lowercase → drop empty → de-duplicate → sort.
  *
- * The canonical form. A stored value is "canonical" exactly when it is
- * byte-identical to its own result here — which is what `activeAllowlist`
- * checks at read time (D11).
+ * A stored value is "canonical" exactly when it is byte-identical to its own
+ * result here — which is what `activeAllowlist` checks at read time (D11).
  */
-export function canonicalizeCarrierTokens(
-  tokens: readonly string[]
-): string[] {
+export function canonicalizeCarrierTokens(tokens: readonly string[]): string[] {
   const unique = new Set<string>()
   for (const token of tokens) {
     const canonical = token.trim().toLowerCase()
@@ -60,11 +54,10 @@ export function canonicalizeCarrierTokens(
 }
 
 /**
- * Splits an operator/env CSV into a canonical list.
- *
- * Returns `undefined` — never `[]` — when nothing survives (D6). `[]` would make
- * the seed persist an empty array, and spec A4 requires "absent", the only shape
- * byte-identical to a row that never had the key.
+ * Splits an operator/env CSV into a canonical list. Returns `undefined` — never
+ * `[]` — when nothing survives (D6): `[]` would make the seed persist an empty
+ * array, and spec A4 requires "absent", the only shape byte-identical to a row
+ * that never had the key.
  */
 export function parseCarrierCsv(raw: string): string[] | undefined {
   const tokens = canonicalizeCarrierTokens(raw.split(","))
@@ -139,8 +132,8 @@ export function findCarrierTokenViolations(
  * `MEASURED` C1 Q3/P13 — `["DHL"]` and `[" dhl "]` are accepted by Skydropx with
  * HTTP 201 and an EMPTY rates array in ~0.4s, i.e. a silent total checkout
  * outage. Declining to send such a list degrades to unrestricted quoting
- * instead, which is the same class of degradation the module already chooses on
- * every other credential-resolution failure.
+ * instead, the same class of degradation the module already chooses on every
+ * other credential-resolution failure.
  *
  * The upsert schema is not the only writer (hand-written rows, the seed, revert
  * orphans), so this validates the VALUE rather than trusting the path. Note the

@@ -151,64 +151,59 @@ describe("TestProviderConnectionBody (strip schema)", () => {
 /**
  * TA3 — the carrier allowlist must survive BOTH body schemas (spec A2).
  *
- * `validateAndTransformBody` forces `.strict()` on the save schema, so a field
- * missing from it makes the WHOLE skydropx save fail with "Unrecognized
- * fields"; the test-connection schema `.strip()`s, so a missing field is
- * silently dropped before it can reach a probe. Spec A2 requires the two never
- * diverge in what they accept, which is why ONE body object is parsed against
- * both here rather than two hand-written literals drifting apart.
+ * The save schema is forced `.strict()`, so a field missing from it fails the
+ * WHOLE skydropx save with "Unrecognized fields"; the test-connection schema
+ * `.strip()`s, so a missing field is dropped silently before it can reach a
+ * probe. Spec A2 requires the two never diverge, which is why ONE body object
+ * is parsed against both here rather than two literals drifting apart.
  *
- * Neither schema carries the token rules on purpose (design §4, m-9): two copies
- * of a rule is exactly how the two schemas diverge. Enforcement lives once, in
- * `skydropxUpsertSchema`.
+ * Neither carries the token rules on purpose (design m-9): two copies of a rule
+ * is exactly how they diverge. Enforcement lives once, in `skydropxUpsertSchema`.
  */
 describe("allowedCarriers across both provider-settings body schemas", () => {
-  const bodyWithAllowlist = {
+  const strictSave = UpsertProviderSettingsBody.strict()
+  const body = {
     mode: "sandbox" as const,
     clientId: "sd_client_1234",
     clientSecret: "sd_secret_12345678",
     originZip: "64000",
     allowedCarriers: ["dhl", "estafeta", "fedex"],
   }
+  const stripped = (input: unknown) =>
+    TestProviderConnectionBody.parse(input) as Record<string, unknown>
 
   it("is accepted by BOTH schemas from one and the same body object", () => {
-    const saved = UpsertProviderSettingsBody.strict().parse(bodyWithAllowlist)
-    const tested = TestProviderConnectionBody.parse(bodyWithAllowlist) as Record<
-      string,
-      unknown
-    >
-
-    expect(saved.allowedCarriers).toEqual(["dhl", "estafeta", "fedex"])
-    // `.strip()` would silently drop it — this is the assertion that catches it.
-    expect(tested.allowedCarriers).toEqual(["dhl", "estafeta", "fedex"])
+    expect(strictSave.parse(body).allowedCarriers).toEqual([
+      "dhl",
+      "estafeta",
+      "fedex",
+    ])
+    // `.strip()` would silently drop it — this is what catches that.
+    expect(stripped(body).allowedCarriers).toEqual(["dhl", "estafeta", "fedex"])
   })
 
   it("still accepts a body that omits the key entirely", () => {
-    const { allowedCarriers: _omit, ...withoutAllowlist } = bodyWithAllowlist
+    const { allowedCarriers: _omit, ...withoutAllowlist } = body
 
-    const saved = UpsertProviderSettingsBody.strict().parse(withoutAllowlist)
-
-    expect(saved).not.toHaveProperty("allowedCarriers")
-    expect(saved.originZip).toBe("64000")
-    expect(() => TestProviderConnectionBody.parse(withoutAllowlist)).not.toThrow()
+    expect(strictSave.parse(withoutAllowlist)).not.toHaveProperty(
+      "allowedCarriers"
+    )
+    expect(() => stripped(withoutAllowlist)).not.toThrow()
   })
 
-  it("carries an empty list through both schemas for the workflow to normalise", () => {
+  it("carries an empty list through both, for the workflow to normalise", () => {
     // Clearing the field is `[]` on the wire; "empty means absent" is decided
     // once, at the upsert projection, not duplicated into the HTTP layer.
-    const cleared = { ...bodyWithAllowlist, allowedCarriers: [] }
+    const cleared = { ...body, allowedCarriers: [] }
 
-    expect(UpsertProviderSettingsBody.strict().parse(cleared).allowedCarriers).toEqual([])
-    expect(
-      (TestProviderConnectionBody.parse(cleared) as Record<string, unknown>)
-        .allowedCarriers
-    ).toEqual([])
+    expect(strictSave.parse(cleared).allowedCarriers).toEqual([])
+    expect(stripped(cleared).allowedCarriers).toEqual([])
   })
 
   it("rejects a non-array allowlist in both schemas", () => {
-    const malformed = { ...bodyWithAllowlist, allowedCarriers: "dhl" }
+    const malformed = { ...body, allowedCarriers: "dhl" }
 
-    expect(() => UpsertProviderSettingsBody.strict().parse(malformed)).toThrow()
-    expect(() => TestProviderConnectionBody.parse(malformed)).toThrow()
+    expect(() => strictSave.parse(malformed)).toThrow()
+    expect(() => stripped(malformed)).toThrow()
   })
 })

@@ -372,39 +372,22 @@ describe("validateProviderPayload", () => {
       )
     }
 
-    it("rejects an uppercase token, naming the entry and the lowercase rule", () => {
-      const message = rejectionFor(["DHL"])
+    it.each([
+      ["uppercase", ["DHL"], "DHL", /lowercase/i],
+      ["mixed case", ["dhl", "Fedex"], "Fedex", /lowercase/i],
+      ["untrimmed", [" dhl "], "allowedCarriers[0]", /whitespace/i],
+      ["empty-string", ["dhl", ""], "allowedCarriers[1]", /empty/i],
+      ["duplicate", ["dhl", "dhl"], "dhl", /duplicate/i],
+    ])("rejects a %s token, naming the entry and the rule", (
+      _label,
+      tokens,
+      named,
+      rulePattern
+    ) => {
+      const message = rejectionFor(tokens)
 
-      expect(message).toContain("DHL")
-      expect(message).toMatch(/lowercase/i)
-    })
-
-    it("rejects a mixed-case token among valid ones, naming the offender", () => {
-      const message = rejectionFor(["dhl", "Fedex"])
-
-      expect(message).toContain("Fedex")
-      expect(message).toMatch(/lowercase/i)
-    })
-
-    it("rejects an untrimmed token, naming the trim rule", () => {
-      const message = rejectionFor([" dhl "])
-
-      expect(message).toMatch(/whitespace/i)
-      expect(message).toContain("allowedCarriers[0]")
-    })
-
-    it("rejects an empty-string entry, identifying it by position", () => {
-      const message = rejectionFor(["dhl", ""])
-
-      expect(message).toContain("allowedCarriers[1]")
-      expect(message).toMatch(/empty/i)
-    })
-
-    it("rejects duplicate entries, naming the duplicated token", () => {
-      const message = rejectionFor(["dhl", "dhl"])
-
-      expect(message).toContain("dhl")
-      expect(message).toMatch(/duplicate/i)
+      expect(message).toContain(named as string)
+      expect(message).toMatch(rulePattern as RegExp)
     })
 
     it("reports EVERY violation of a hostile paste in one save (D8)", () => {
