@@ -118,8 +118,8 @@ Acceptance command for every task in this PR: `pnpm --filter @dtc/backend test:u
 
 ### Phase TA3 — HTTP schemas, both of them (row A3 · ~6 prod / ~30 test)
 
-- [ ] **TA3.1 RED** — `apps/backend/src/api/admin/provider-settings/__tests__/middlewares.unit.spec.ts`: **schema symmetry** — ONE body object carrying `allowedCarriers` is parsed against **both** `UpsertProviderSettingsBody` and `TestProviderConnectionBody` and **neither rejects**; a body **omitting** the key still passes both under `validateAndTransformBody`'s forced `.strict()` (`:21-27`). Run → RED. → req A2
-- [ ] **TA3.2 GREEN** — `apps/backend/src/api/middlewares.ts`: append `allowedCarriers: z.array(z.string()).optional()` to the skydropx block of **both** `UpsertProviderSettingsBody` `:29-57` and `TestProviderConnectionBody` `:74-102`. **Bare array, no token rules** — deliberate (design §4, m-9): duplicating the rule across two schemas is exactly how spec A2's "the two must never diverge" gets violated. Enforcement lives once, in `skydropxUpsertSchema`. Tests → green.
+- [x] **TA3.1 RED** — `apps/backend/src/api/admin/provider-settings/__tests__/middlewares.unit.spec.ts`: **schema symmetry** — ONE body object carrying `allowedCarriers` is parsed against **both** `UpsertProviderSettingsBody` and `TestProviderConnectionBody` and **neither rejects**; a body **omitting** the key still passes both under `validateAndTransformBody`'s forced `.strict()` (`:21-27`). Run → RED. → req A2
+- [x] **TA3.2 GREEN** — `apps/backend/src/api/middlewares.ts`: append `allowedCarriers: z.array(z.string()).optional()` to the skydropx block of **both** `UpsertProviderSettingsBody` `:29-57` and `TestProviderConnectionBody` `:74-102`. **Bare array, no token rules** — deliberate (design §4, m-9): duplicating the rule across two schemas is exactly how spec A2's "the two must never diverge" gets violated. Enforcement lives once, in `skydropxUpsertSchema`. Tests → green.
 
 ### Phase TA4 — Resolved-config plumbing (rows A4 + A5 · ~16 prod / ~18 test)
 
