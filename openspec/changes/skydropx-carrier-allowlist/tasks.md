@@ -123,8 +123,8 @@ Acceptance command for every task in this PR: `pnpm --filter @dtc/backend test:u
 
 ### Phase TA4 — Resolved-config plumbing (rows A4 + A5 · ~16 prod / ~18 test)
 
-- [ ] **TA4.1 RED** — `apps/backend/src/modules/provider-settings/__tests__/service.unit.spec.ts`: round-trip `prepareProviderSettingRow` → `mergeResolvedConfig` carries `allowedCarriers` onto the resolved config; a **pre-existing row with no key** resolves with **no property** (not `[]`, not `undefined`-valued); a mode-switch save succeeds **without re-entering** the list; `encrypted_secrets` carries no carrier token. Run → RED. → req A1, A4
-- [ ] **TA4.2 GREEN** — append the optional prop **LAST** in both interfaces, each with one doc line: `modules/provider-settings/types.ts` → `SkydropxResolvedConfig.allowedCarriers?: string[]` (`:62-80`); `modules/skydropx-fulfillment/types.ts` → `SkydropxCredentials.allowedCarriers?: string[]` (`:19-46`). **Both land in PR A on purpose** (§9.6) so PR C's diff is purely behavioural and PR A stays a pure-storage revert. Tests → green.
+- [x] **TA4.1 RED** — `apps/backend/src/modules/provider-settings/__tests__/service.unit.spec.ts`: round-trip `prepareProviderSettingRow` → `mergeResolvedConfig` carries `allowedCarriers` onto the resolved config; a **pre-existing row with no key** resolves with **no property** (not `[]`, not `undefined`-valued); a mode-switch save succeeds **without re-entering** the list; `encrypted_secrets` carries no carrier token. Run → RED. → req A1, A4
+- [x] **TA4.2 GREEN** — append the optional prop **LAST** in both interfaces, each with one doc line: `modules/provider-settings/types.ts` → `SkydropxResolvedConfig.allowedCarriers?: string[]` (`:62-80`); `modules/skydropx-fulfillment/types.ts` → `SkydropxCredentials.allowedCarriers?: string[]` (`:19-46`). **Both land in PR A on purpose** (§9.6) so PR C's diff is purely behavioural and PR A stays a pure-storage revert. Tests → green.
 
 ### Phase TA5 — Seed (row A6 · ~10 prod / ~30 test)
 

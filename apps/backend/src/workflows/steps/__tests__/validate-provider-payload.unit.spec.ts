@@ -482,6 +482,31 @@ describe("validateProviderPayload", () => {
       expect(result.publicConfig).toMatchObject({ originZip: "64000" })
     })
 
+    /**
+     * Spec A1 scenario 2: the allowlist is NOT a secret, so a mode switch —
+     * which does force every secret to be re-entered — must not force the
+     * allowlist to be re-entered too.
+     */
+    it("lets a mode switch succeed without the allowlist being re-entered", () => {
+      const existing = {
+        mode: "sandbox",
+        secret_hints: {
+          clientId: { last4: "1234", set: true as const },
+          clientSecret: { last4: "5678", set: true as const },
+        },
+      }
+
+      const result = validateProviderPayload(
+        "skydropx",
+        skydropxBody(),
+        existing
+      )
+
+      expect(result.mode).toBe("production")
+      expect(result.publicConfig).not.toHaveProperty("allowedCarriers")
+      expect(result.retainedSecretFields).toEqual([])
+    })
+
     it("rejects a non-array allowlist at the schema level", () => {
       expect(() =>
         validateProviderPayload("skydropx", skydropxBody("dhl"), null)
