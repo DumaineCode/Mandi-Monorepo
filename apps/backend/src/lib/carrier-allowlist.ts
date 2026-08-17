@@ -129,11 +129,11 @@ export function findCarrierTokenViolations(
  * restriction" — today's behaviour.
  *
  * It is a GUARD, not a transform: it never repairs and never partially sends.
- * `MEASURED` C1 Q3/P13 — `["DHL"]` and `[" dhl "]` are accepted by Skydropx with
- * HTTP 201 and an EMPTY rates array in ~0.4s, i.e. a silent total checkout
- * outage. Declining to send such a list degrades to unrestricted quoting
- * instead, the same class of degradation the module already chooses on every
- * other credential-resolution failure.
+ * `MEASURED` C1 Q3/P13 — an uppercased or untrimmed token is accepted by
+ * Skydropx with HTTP 201 and an EMPTY rates array in ~0.4s, i.e. a silent total
+ * checkout outage. Declining to send such a list degrades to unrestricted
+ * quoting instead, the same class of degradation the module already chooses on
+ * every other credential-resolution failure.
  *
  * The upsert schema is not the only writer (hand-written rows, the seed, revert
  * orphans), so this validates the VALUE rather than trusting the path. Note the
