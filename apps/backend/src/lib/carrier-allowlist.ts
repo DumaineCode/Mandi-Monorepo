@@ -145,21 +145,28 @@ export function activeAllowlist(value: unknown): string[] | undefined {
   if (!Array.isArray(value) || value.length === 0) {
     return undefined
   }
-  if (!value.every((entry) => typeof entry === "string")) {
+  // `Array.from` FIRST, because `Array.prototype.every` SKIPS holes while the
+  // canonicaliser's `for…of` does not: a sparse array would pass the element
+  // check untouched and then hit `.trim()` on `undefined`. Materialising holes
+  // as `undefined` makes them fail that check like any other non-string, so the
+  // guard degrades instead of throwing.
+  const entries: unknown[] = Array.from(value)
+  if (!entries.every((entry) => typeof entry === "string")) {
     return undefined
   }
 
-  const tokens = value as string[]
+  // `Array.from` above already produced an owned array. That matters twice
+  // over: the value handed in is the one living inside
+  // `CredentialResolver.cache_` for the whole TTL, so returning it live would
+  // let a `.sort()`/`.push()` downstream rewrite the credential set for every
+  // later request in that window.
+  const tokens = entries as string[]
   const canonical = canonicalizeCarrierTokens(tokens)
   if (canonical.length !== tokens.length) {
     return undefined
   }
 
-  // A COPY, never `tokens` itself: the caller's array is the one living inside
-  // `CredentialResolver.cache_` for the whole TTL, so handing it out live would
-  // let a `.sort()`/`.push()` downstream rewrite the credential set for every
-  // later request in that window.
   return tokens.every((token, index) => token === canonical[index])
-    ? [...tokens]
+    ? tokens
     : undefined
 }

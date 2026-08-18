@@ -138,6 +138,20 @@ describe("activeAllowlist", () => {
     expect(activeAllowlist(value)).toBeUndefined()
   })
 
+  it("fails open on a sparse array instead of throwing", () => {
+    // `Array.prototype.every` SKIPS holes; the canonicaliser's `for…of` does
+    // not, so a hole reaches `.trim()` on `undefined` and the guard throws.
+    // A function whose entire contract is "never throws, always degrades to
+    // unrestricted" must not be the thing that throws. Unreachable from the DB
+    // today — `JSON.parse` yields no holes — so this is defence in depth for a
+    // hand-built or programmatically assembled value.
+    const sparse = ["dhl"]
+    sparse[3] = "fedex"
+
+    expect(() => activeAllowlist(sparse)).not.toThrow()
+    expect(activeAllowlist(sparse)).toBeUndefined()
+  })
+
   it("returns a canonical list verbatim, never repaired", () => {
     const stored = ["dhl", "estafeta", "fedex"]
 
