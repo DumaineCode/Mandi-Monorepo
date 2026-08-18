@@ -138,12 +138,29 @@ describe("activeAllowlist", () => {
     expect(activeAllowlist(value)).toBeUndefined()
   })
 
-  it("returns a canonical list verbatim, by reference, never repaired", () => {
+  it("returns a canonical list verbatim, never repaired", () => {
     const stored = ["dhl", "estafeta", "fedex"]
 
-    // `toBe`, not `toEqual`: proving the SAME array comes back is what proves
-    // the guard did not rewrite merchant intent (spec C1, amended in r2).
-    expect(activeAllowlist(stored)).toBe(stored)
+    // `toEqual`, not `toBe`: equality is what proves the guard did not rewrite
+    // merchant intent (spec C1, amended in r2). Identity is deliberately NOT
+    // pinned — see the copy test below for why returning `stored` is unsafe.
+    expect(activeAllowlist(stored)).toEqual(stored)
     expect(activeAllowlist(["estafeta"])).toEqual(["estafeta"])
+  })
+
+  it("returns a COPY, so a caller cannot mutate the cached credential set", () => {
+    // The value handed in lives inside `CredentialResolver.cache_` for the
+    // whole TTL — `mergeResolvedConfig` shallow-spreads `public_config`, so the
+    // array is shared. Returning it live would let one caller's `.sort()`,
+    // `.push()` or `.splice()` rewrite the allowlist for every later request in
+    // that window.
+    const stored = ["dhl", "estafeta", "fedex"]
+
+    const active = activeAllowlist(stored)
+    expect(active).not.toBe(stored)
+
+    active!.push("mutated-by-caller")
+    expect(stored).toEqual(["dhl", "estafeta", "fedex"])
+    expect(activeAllowlist(stored)).toEqual(["dhl", "estafeta", "fedex"])
   })
 })

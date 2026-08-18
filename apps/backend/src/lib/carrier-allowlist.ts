@@ -155,7 +155,11 @@ export function activeAllowlist(value: unknown): string[] | undefined {
     return undefined
   }
 
+  // A COPY, never `tokens` itself: the caller's array is the one living inside
+  // `CredentialResolver.cache_` for the whole TTL, so handing it out live would
+  // let a `.sort()`/`.push()` downstream rewrite the credential set for every
+  // later request in that window.
   return tokens.every((token, index) => token === canonical[index])
-    ? tokens
+    ? [...tokens]
     : undefined
 }
