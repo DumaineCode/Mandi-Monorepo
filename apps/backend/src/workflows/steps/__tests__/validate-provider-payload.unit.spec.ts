@@ -378,6 +378,9 @@ describe("validateProviderPayload", () => {
       ["untrimmed", [" dhl "], "allowedCarriers[0]", /whitespace/i],
       ["empty-string", ["dhl", ""], "allowedCarriers[1]", /empty/i],
       ["duplicate", ["dhl", "dhl"], "dhl", /duplicate/i],
+      // Proves the charset rule reaches the ENFORCEMENT boundary, not just the
+      // pure function — the confusable matrix itself lives in the lib spec.
+      ["zero-width space", ["dhl\u200b"], "\\u200b", /only lowercase/i],
     ])("rejects a %s token, naming the entry and the rule", (
       _label,
       tokens,

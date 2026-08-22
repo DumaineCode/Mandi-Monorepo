@@ -30,6 +30,16 @@ describe("canonicalizeCarrierTokens", () => {
     // proves the same function returns a non-empty canonical list.
     expect(canonicalizeCarrierTokens([" ", "", "\t", "\n", "  "])).toEqual([])
   })
+
+  it("drops a token carrying a character outside the token charset", () => {
+    // The seed's CSV path has no validation layer, so this drop is the only
+    // thing between an invisible character and a stored token. Dropping (rather
+    // than keeping) is also what lets `activeAllowlist` notice the length
+    // mismatch and fail open instead of shipping a narrowed list.
+    expect(
+      canonicalizeCarrierTokens(["dhl", "dhl\u200b", "fedex"])
+    ).toEqual(["dhl", "fedex"])
+  })
 })
 
 describe("parseCarrierCsv", () => {
@@ -74,6 +84,15 @@ describe("findCarrierTokenViolations", () => {
     ["untrimmed", [" dhl "], "untrimmed", /whitespace/i, "allowedCarriers[0]"],
     ["empty string", ["dhl", ""], "empty", /empty/i, "allowedCarriers[1]"],
     ["duplicate", ["dhl", "dhl"], "duplicate", /duplicate/i, "dhl"],
+    // Confusables. Each of the three below survives trim + lowercase + the
+    // duplicate check untouched, so before the charset rule they stored
+    // "canonical" and narrowed the merchant's carrier set invisibly and
+    // permanently (Skydropx drops an unknown token silently — C1 Q5).
+    // The expected substring is the ESCAPED form: an error message that
+    // reprints an invisible character is not an error message.
+    ["zero-width space", ["dhl\u200b"], "charset", /only lowercase/i, "\\u200b"],
+    ["Cyrillic lookalike", ["dh\u0430"], "charset", /only lowercase/i, "\\u0430"],
+    ["internal space", ["dhl fedex"], "charset", /only lowercase/i, "dhl fedex"],
   ])(
     "rejects a %s entry, naming it and the rule",
     (_label, tokens, rule, rulePattern, named) => {
@@ -104,12 +123,27 @@ describe("findCarrierTokenViolations", () => {
     expect(violations.map((v) => v.index)).toEqual([0, 1, 2, 4])
   })
 
+  it("rejects BOTH halves of an NFC/NFD pair that looks like one token", () => {
+    // The two render identically and are distinct strings, so the duplicate
+    // rule cannot see them and the list would store two tokens for one carrier.
+    const violations = findCarrierTokenViolations(["caf\u00e9", "cafe\u0301"])
+
+    expect(violations.map((v) => v.rule)).toEqual(["charset", "charset"])
+    expect(violations.map((v) => v.index)).toEqual([0, 1])
+  })
+
   it("accepts a canonical list, and does not police ORDER", () => {
     // Empty BECAUSE all four rules passed on real input — the cases above prove
     // the same function reports violations when they exist. Sorting is
     // normalised at the write path, so an unsorted list must not be rejected.
     expect(findCarrierTokenViolations(["dhl", "estafeta", "fedex"])).toEqual([])
     expect(findCarrierTokenViolations(["fedex", "dhl", "estafeta"])).toEqual([])
+    // Real token SHAPES observed in C1 — underscores and long runs are legal.
+    // The charset rule must never be narrower than the vocabulary this module
+    // deliberately refuses to define (R11).
+    expect(
+      findCarrierTokenViolations(["coordi_mx", "ninetynineminutes"])
+    ).toEqual([])
   })
 })
 
@@ -134,6 +168,8 @@ describe("activeAllowlist", () => {
     ["an untrimmed list", [" dhl "]],
     ["an unsorted list", ["fedex", "dhl"]],
     ["a duplicated list", ["dhl", "dhl"]],
+    ["a list carrying a zero-width space", ["dhl\u200b"]],
+    ["a list carrying a Cyrillic lookalike", ["dh\u0430"]],
   ])("fails open on %s", (_label, value) => {
     expect(activeAllowlist(value)).toBeUndefined()
   })

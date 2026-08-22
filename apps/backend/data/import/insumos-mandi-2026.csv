@@ -1,0 +1,40 @@
+Product Id,Product Handle,Product Title,Product Description,Product Status,Product Weight,Shipping Profile Id,Product Sales Channel 1,Product Discountable,Variant Id,Variant Title,Variant SKU,Variant Allow Backorder,Variant Manage Inventory,Variant Weight,Variant Price MXN,Variant Option 1 Name,Variant Option 1 Value
+,frappe-clasico-1-kg,Frappe Clásico 1 kg,,published,1000,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,1000,220,Default option,Default option value
+,frappe-moka-1-kg,Frappe Moka 1 kg,,published,1000,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,1000,220,Default option,Default option value
+,frappe-chocolate-1-kg,Frappe Chocolate 1 kg,,published,1000,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,1000,220,Default option,Default option value
+,frappe-base-neutra-1-kg,Frappe Base Neutra 1 kg,,published,1000,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,1000,220,Default option,Default option value
+,frappe-cookies-cream-1-kg,Frappe Cookies & cream 1 kg,,published,1000,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,1000,220,Default option,Default option value
+,frappe-clasico-1-5-kg,Frappe Clásico 1.5 kg,,published,1500,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,1500,330,Default option,Default option value
+,frappe-moka-1-5-kg,Frappe Moka 1.5 kg,,published,1500,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,1500,330,Default option,Default option value
+,frappe-chocolate-1-5-kg,Frappe Chocolate 1.5 kg,,published,1500,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,1500,330,Default option,Default option value
+,frappe-base-neutra-1-5-kg,Frappe Base Neutra 1.5 kg,,published,1500,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,1500,330,Default option,Default option value
+,frappe-cookies-cream-1-5-kg,Frappe Cookies & cream 1.5 kg,,published,1500,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,1500,330,Default option,Default option value
+,chai-manzana-canela-1-5-kg,Chai Manzana Canela 1.5 kg,,published,1500,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,1500,435,Default option,Default option value
+,caramel-macchiato-1-5-kg,Caramel Macchiato 1.5 kg,,published,1500,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,1500,435,Default option,Default option value
+,horchata-cafe-latte-1-5-kg,Horchata café latte 1.5 kg,,published,1500,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,1500,435,Default option,Default option value
+,pumpkin-spice-1-5-kg,Pumpkin Spice 1.5 kg,,published,1500,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,1500,435,Default option,Default option value
+,taro-latte-1-5-kg,Taro latte 1.5 kg,,published,1500,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,1500,435,Default option,Default option value
+,cappu-clasico-1-kg,Cappu Clásico 1 kg,,published,1000,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,1000,220,Default option,Default option value
+,cappu-moka-1-kg,Cappu Moka 1 kg,,published,1000,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,1000,220,Default option,Default option value
+,cappu-chocolate-1-kg,Cappu Chocolate 1 kg,,published,1000,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,1000,220,Default option,Default option value
+,cappu-base-neutra-1-kg,Cappu Base Neutra 1 kg,,published,1000,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,1000,220,Default option,Default option value
+,cappu-cookies-cream-1-kg,Cappu Cookies & cream 1 kg,,published,1000,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,1000,220,Default option,Default option value
+,chai-manzana-canela-1-kg,Chai Manzana Canela 1 kg,,published,1000,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,1000,289,Default option,Default option value
+,caramel-macchiato-1-kg,Caramel Macchiato 1 kg,,published,1000,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,1000,289,Default option,Default option value
+,sakura-latte-1-kg,Sakura latte 1 kg,,published,1000,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,1000,289,Default option,Default option value
+,taro-latte-1-kg,Taro latte 1 kg,,published,1000,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,1000,289,Default option,Default option value
+,horchata-cafe-latte-1-kg,Horchata café latte 1 kg,,published,1000,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,1000,289,Default option,Default option value
+,pumpkin-spice-1-kg,Pumpkin Spice 1 kg,,published,1000,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,1000,289,Default option,Default option value
+,matcha-latte-1-kg,Matcha latte 1 kg,,published,1000,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,1000,400,Default option,Default option value
+,jarabe-blueberry-750-ml,Jarabe Blueberry 750 ml,,published,750,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,750,190,Default option,Default option value
+,jarabe-fresa-750-ml,Jarabe Fresa 750 ml,,published,750,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,750,190,Default option,Default option value
+,jarabe-mango-750-ml,Jarabe Mango 750 ml,,published,750,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,750,190,Default option,Default option value
+,jarabe-manzana-verde-750-ml,Jarabe Manzana verde 750 ml,,published,750,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,750,190,Default option,Default option value
+,jarabe-frambuesa-750-ml,Jarabe Frambuesa 750 ml,,published,750,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,750,190,Default option,Default option value
+,jarabe-vainilla-750-ml,Jarabe Vainilla 750 ml,,published,750,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,750,180,Default option,Default option value
+,jarabe-caramelo-750-ml,Jarabe Caramelo 750 ml,,published,750,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,750,180,Default option,Default option value
+,tisana-frutos-rojos-250-g,Tisana Frutos Rojos 250 g,,published,250,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,250,240,Default option,Default option value
+,tisana-ponche-de-frutas-250-g,Tisana Ponche de frutas 250 g,,published,250,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,250,240,Default option,Default option value
+,tisana-mango-maracuya-250-g,Tisana Mango Maracuyá 250 g,,published,250,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,250,240,Default option,Default option value
+,tisana-moras-250-g,Tisana Moras 250 g,,published,250,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,250,240,Default option,Default option value
+,tisana-fresa-kiwi-250-g,Tisana Fresa Kiwi 250 g,,published,250,,sc_01KV8S1PAN7YGRSZ9FV396315D,TRUE,,Default variant,,FALSE,FALSE,250,240,Default option,Default option value

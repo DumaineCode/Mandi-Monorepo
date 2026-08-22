@@ -4,8 +4,9 @@
  *
  * ZERO IMPORTS, on purpose (design D2 / §0.1). `apps/backend/tsconfig.json`
  * excludes `src/admin`, which is a separate Vite bundle, so the admin form model
- * carries its own copy of the canonicaliser pinned by a contract test. Keeping
- * this module import-free is what makes that duplication collapsible later.
+ * WILL carry its own copy of the canonicaliser pinned by a contract test when
+ * the field ships in PR C — PR A adds no admin surface (D12). Keeping this
+ * module import-free is what makes that duplication collapsible later.
  *
  * Five exports rather than one normaliser, because five callers need DIFFERENT
  * behaviour on the same input (§9.10): the seed needs `undefined` when nothing
@@ -19,7 +20,41 @@
 /** The single string literal for the stored/validated field name. */
 export const ALLOWED_CARRIERS_FIELD = "allowedCarriers"
 
-export type CarrierTokenRule = "empty" | "lowercase" | "untrimmed" | "duplicate"
+export type CarrierTokenRule =
+  | "empty"
+  | "charset"
+  | "lowercase"
+  | "untrimmed"
+  | "duplicate"
+
+/**
+ * The legal SHAPE of a carrier token — a format rule, never a vocabulary (R11).
+ *
+ * Trim and lowercase alone are not a format guard. `trim()` strips whitespace,
+ * but U+200B ZERO WIDTH SPACE is category Cf, not whitespace, so `"dhl\u200b"`
+ * is byte-different from `"dhl"` while rendering identically; a Cyrillic `а`
+ * and an NFC/NFD pair do the same. Each is lowercase, trimmed, non-empty and
+ * unique, so every earlier rule passed it. Because Skydropx drops an
+ * unrecognised token SILENTLY and quotes the rest normally (C1 Q5), the result
+ * is a permanent, symptomless narrowing of the merchant's carrier set.
+ *
+ * The class is deliberately conservative: every token shape C1 observed is
+ * lowercase ASCII letters, digits and `_`. It constrains characters only — it
+ * does not know, and must never know, which tokens exist.
+ */
+const CARRIER_TOKEN_PATTERN = /^[a-z0-9_]+$/
+
+/**
+ * Reprints characters outside printable ASCII as `\uXXXX`. An error message
+ * that echoes an invisible character back at the operator names nothing, which
+ * is precisely the defect the charset rule exists to close.
+ */
+function describeToken(entry: string): string {
+  return entry.replace(
+    /[^ -~]/g,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`
+  )
+}
 
 export interface CarrierTokenViolation {
   /** Position in the submitted list — the only identifier an empty entry has. */
@@ -37,16 +72,20 @@ export function sortCarrierTokens(tokens: readonly string[]): string[] {
 }
 
 /**
- * trim → lowercase → drop empty → de-duplicate → sort.
+ * trim → lowercase → drop anything outside `CARRIER_TOKEN_PATTERN` → de-
+ * duplicate → sort. The pattern requires at least one character, so it subsumes
+ * the drop-empty rule.
  *
  * A stored value is "canonical" exactly when it is byte-identical to its own
  * result here — which is what `activeAllowlist` checks at read time (D11).
+ * Dropping a malformed token rather than keeping it is what lets that check
+ * see a length mismatch and fail open, instead of shipping a narrowed list.
  */
 export function canonicalizeCarrierTokens(tokens: readonly string[]): string[] {
   const unique = new Set<string>()
   for (const token of tokens) {
     const canonical = token.trim().toLowerCase()
-    if (canonical.length > 0) {
+    if (CARRIER_TOKEN_PATTERN.test(canonical)) {
       unique.add(canonical)
     }
   }
@@ -88,6 +127,18 @@ export function findCarrierTokenViolations(
         message: `${at} must not be empty.`,
       })
       return
+    }
+
+    // Tested against the trimmed, lowercased entry so this rule stays
+    // orthogonal to the two below: `"DHL"` is a `lowercase` violation and not
+    // also a `charset` one, which keeps each message a single diagnosis.
+    if (!CARRIER_TOKEN_PATTERN.test(entry.trim().toLowerCase())) {
+      violations.push({
+        index,
+        entry,
+        rule: "charset",
+        message: `${at} "${describeToken(entry)}" must use only lowercase letters, digits and underscore — an invisible or lookalike character is dropped by Skydropx with no error.`,
+      })
     }
 
     if (entry !== entry.toLowerCase()) {
