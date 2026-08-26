@@ -573,6 +573,24 @@ describe("SkydropxFulfillmentProviderService (PRO)", () => {
       return JSON.parse((call?.[1] as RequestInit).body as string)
     }
 
+    /**
+     * Indexed sibling of `bodyOf` (design §6.5 / M-5). `bodyOf` is `.find()`-based
+     * and returns the FIRST matching POST, so in a run that issues a checkout
+     * quotation AND a label quotation it hands back the checkout body for both
+     * reads — an assertion that "the label body has no `requested_carriers`" would
+     * then be evaluated against the checkout body and pass vacuously. This returns
+     * every matching body in call order so each is resolved by POSITION.
+     *
+     * `bodyOf` is deliberately left untouched; nothing is migrated to this.
+     */
+    const bodiesOf = (path: string) =>
+      fetchMock.mock.calls
+        .filter(
+          ([u, i]) =>
+            String(u).includes(path) && (i as RequestInit).method === "POST"
+        )
+        .map(([, i]) => JSON.parse((i as RequestInit).body as string))
+
     /** Reject and return the thrown error, so several fields can be asserted. */
     const failLabel = async (
       service: SkydropxFulfillmentProviderService,
@@ -1793,6 +1811,169 @@ describe("SkydropxFulfillmentProviderService (PRO)", () => {
         const addressTo = bodyOf("/shipments").shipment.address_to
         expect(addressTo.company).toBeUndefined()
         expect(addressTo.reference).toBeUndefined()
+      })
+    })
+
+    /**
+     * Slice C — carrier allowlist threading (specs C1–C6).
+     *
+     * Nested HERE, inside the `createFulfillment` describe, on purpose: the
+     * load-bearing scenario (spec C2 "both bodies are asserted in the same run")
+     * needs a checkout quotation AND a label quotation from one service, so it
+     * needs `bodiesOf`, `order`, `fulfillment`, `fulfillmentItems`, `quoteRates`
+     * and `successShipment` together. Hoisting those to the file scope would be
+     * pure churn against a merge surface this change is contractually required to
+     * keep minimal (design §7.1 rule 2).
+     */
+    describe("carrier allowlist threading (slice C — specs C1–C6)", () => {
+      /** A stored value that is byte-identical to its own canonical form. */
+      const CANONICAL = ["dhl", "estafeta", "fedex"]
+      /** The pre-change quotation shape. Byte identity is asserted against this. */
+      const QUOTATION_KEYS = ["address_from", "address_to", "parcels"]
+
+      const quoteOnly = (rates: unknown[] = quoteRates) =>
+        mockApi(fetchMock, { "POST /quotations": completedQuotation(rates) })
+
+      const labelHappyPath = (rates: unknown[] = quoteRates) =>
+        mockApi(fetchMock, {
+          "POST /quotations": completedQuotation(rates),
+          "POST /shipments": () => jsonResponse(successShipment),
+        })
+
+      /** A rate whose carrier is NOT in `CANONICAL`. */
+      const outOfListRates = [
+        { id: "rate_out", provider_name: "ampm", total: "120", days: 2, success: true },
+      ]
+
+      const checkout = (service: SkydropxFulfillmentProviderService) =>
+        service.calculatePrice(OPTION_DATA, {}, cartContext())
+
+      const buyLabel = (
+        service: SkydropxFulfillmentProviderService,
+        target: Record<string, any> = order
+      ) =>
+        service.createFulfillment(
+          { id: "skydropx-standard" },
+          fulfillmentItems,
+          target as any,
+          fulfillment
+        )
+
+      const rejectionOf = (promise: Promise<unknown>): Promise<any> =>
+        promise.then(
+          () => {
+            throw new Error("expected the call to reject")
+          },
+          (error) => error
+        )
+
+      const warnings = (logger: { warn: unknown }) =>
+        (logger.warn as jest.Mock).mock.calls.map(([m]) => String(m)).join("\n")
+
+      // --- TC2 · spec C1: the checkout quotation carries the allowlist --------
+
+      it("sends the stored canonical allowlist on the checkout quotation, in stored order", async () => {
+        quoteOnly()
+        const { service } = makeService({ allowedCarriers: CANONICAL })
+
+        await checkout(service)
+
+        expect(bodyOf("/quotations").quotation.requested_carriers).toEqual([
+          "dhl",
+          "estafeta",
+          "fedex",
+        ])
+      })
+
+      it("emits the pre-change three-key quotation when no allowlist is stored", async () => {
+        quoteOnly()
+        const { service } = makeService()
+
+        await checkout(service)
+
+        // Exact key list, NOT toMatchObject: an extra key must fail here.
+        expect(Object.keys(bodyOf("/quotations").quotation)).toEqual(QUOTATION_KEYS)
+      })
+
+      it("emits the pre-change three-key quotation when the stored allowlist is empty", async () => {
+        quoteOnly()
+        const { service } = makeService({ allowedCarriers: [] })
+
+        await checkout(service)
+
+        expect(Object.keys(bodyOf("/quotations").quotation)).toEqual(QUOTATION_KEYS)
+      })
+
+      /**
+       * D11 fail-open matrix. The four NON-CANONICAL cases are the dangerous
+       * ones: `MEASURED` C1 Q3/P13 shows Skydropx accepts them with HTTP 201,
+       * `is_completed: true` and `rates: []` — a silent, total checkout outage.
+       * The explicit `not.toHaveProperty` is what makes a "helpfully
+       * canonicalised" implementation FAIL instead of quietly rewriting merchant
+       * intent.
+       */
+      describe.each([
+        ["an uppercased token", ["DHL"]],
+        ["an untrimmed token", [" dhl "]],
+        ["an unsorted list", ["fedex", "dhl"]],
+        ["a duplicated token", ["dhl", "dhl"]],
+        ["a bare string", "dhl"],
+        ["a number", 42],
+        ["null", null],
+        ["a non-string member", ["dhl", 7]],
+      ] as [string, unknown][])("stored %s fails open", (_label, stored) => {
+        it("omits requested_carriers, does not throw, and quotes unrestricted", async () => {
+          quoteOnly()
+          const { service } = makeService({ allowedCarriers: stored } as any)
+
+          const price = await checkout(service)
+          expect(price.calculated_amount).toBe(140)
+
+          const quotation = bodyOf("/quotations").quotation
+          expect(Object.keys(quotation)).toEqual(QUOTATION_KEYS)
+          expect(quotation).not.toHaveProperty("requested_carriers")
+        })
+      })
+
+      // --- TC3 · spec C2: the label body stays byte-identical ----------------
+
+      it("carries the list on the checkout quotation and never on the label quotation, in one run", async () => {
+        labelHappyPath()
+        const { service } = makeService({ allowedCarriers: CANONICAL })
+
+        await checkout(service)
+        await buyLabel(service)
+
+        const quotations = bodiesOf("/quotations")
+        // Asserted FIRST: a refactor that collapses or reorders the two
+        // quotations must fail loudly instead of silently re-pointing index 1.
+        expect(quotations).toHaveLength(2)
+        expect(quotations[0].quotation.requested_carriers).toEqual(CANONICAL)
+        expect(Object.keys(quotations[1].quotation)).toEqual(QUOTATION_KEYS)
+        expect(quotations[1].quotation).not.toHaveProperty("requested_carriers")
+        expect(Object.keys(bodyOf("/shipments").shipment)).toEqual([
+          "rate_id",
+          "address_from",
+          "address_to",
+          "packages",
+        ])
+      })
+
+      // --- TC4 · spec C3: restriction changes the input set only -------------
+
+      it("PIN: a restricted zero-rate quote throws the existing error and never re-quotes unrestricted", async () => {
+        quoteOnly([])
+        const { service } = makeService({ allowedCarriers: CANONICAL })
+
+        const error = await rejectionOf(checkout(service))
+
+        expect(error.type).toBe(MedusaError.Types.UNEXPECTED_STATE)
+        expect(error.message).toBe(
+          "Skydropx returned no usable rates for this shipment."
+        )
+        // An unrestricted fallback would quote a carrier the merchant excluded
+        // and double the worst-case checkout latency (F4).
+        expect(bodiesOf("/quotations")).toHaveLength(1)
       })
     })
   })

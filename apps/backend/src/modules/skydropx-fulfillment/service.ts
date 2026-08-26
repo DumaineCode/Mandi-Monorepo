@@ -18,6 +18,7 @@ import {
   AbstractFulfillmentProviderService,
   MedusaError,
 } from "@medusajs/framework/utils"
+import { activeAllowlist as canonicalAllowlist } from "../../lib/carrier-allowlist"
 import { SKYDROPX_IDENTIFIER } from "../../lib/constants"
 import {
   credentialFingerprint,
@@ -658,6 +659,21 @@ const describeMissingFields = (
 ): string =>
   missing.map((field) => `${field} (${hints[field] ?? fallback})`).join("; ")
 
+/**
+ * Service-local adapter over the read-time fail-open guard (design D11, spec C1).
+ *
+ * The lib guard is zero-import (D2) and therefore cannot see
+ * `SkydropxCredentials`; this is the thin seam that reads the field and
+ * delegates. Aliased on import because the two share a name by design — the rule
+ * lives in exactly one place and this only supplies it a value.
+ *
+ * Returns the stored list ONLY when it is byte-identical to its own canonical
+ * form; anything else degrades to `undefined`, i.e. today's unrestricted
+ * quoting. It never repairs and never partially sends.
+ */
+const activeAllowlist = (config: SkydropxCredentials): string[] | undefined =>
+  canonicalAllowlist(config.allowedCarriers)
+
 /** A rate is usable only when priced and successful (spec Capability 3). */
 const isUsableRate = (rate: SkydropxRate): boolean =>
   rate.success === true &&
@@ -838,6 +854,7 @@ export default class SkydropxFulfillmentProviderService extends AbstractFulfillm
     // The whole quote-and-poll cycle needs ~18s (measured; see client.ts §1.2);
     // the per-request bound stays ~8s inside `quoteAndPoll_`.
     const deadline = Date.now() + SKYDROPX_QUOTE_CYCLE_BUDGET_MS
+    const allowed = activeAllowlist(config)
     const rates = await this.fetchUsableRates_(
       () =>
         client.quoteAndPoll_(
@@ -846,6 +863,15 @@ export default class SkydropxFulfillmentProviderService extends AbstractFulfillm
               address_from: addressFrom,
               address_to: addressTo,
               parcels: [parcel],
+              // Spread LAST so byte identity is a property of the construction,
+              // not of a reviewer's attention: spreading `{}` contributes no key
+              // and appending preserves the pre-change key order.
+              //
+              // NOT `requested_carriers: allowed` with a possibly-undefined
+              // value: `JSON.stringify` would drop it so the WIRE bytes match,
+              // but the in-memory object would gain a key that every
+              // `Object.keys`, log line and cache-key consumer can see (D3).
+              ...(allowed ? { requested_carriers: allowed } : {}),
             },
           },
           deadline
