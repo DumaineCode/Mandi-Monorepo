@@ -354,3 +354,226 @@ rather than assuming it.
 **`sdd-apply` for TC8 → TC10** (admin form-model field, the three-leg contract test, the one `.tsx` edit) —
 the remaining slice-C surface, and the only part that produces MANUAL QA. Then TC11 (manual), then
 `sdd-verify` over the whole of slice C, then TC12/TC13.
+
+---
+
+## 18. Batch 3 — TC8, TC9, TC10: the field the maintainer actually asked for
+
+This batch makes the allowlist **visible and editable** in the admin provider-settings panel. Batch 2 made
+the restriction real; until this batch there was no control to express it with. The two halves of design
+**D12** — the promise and the behaviour — are now both on the branch.
+
+Same branch, `feat/skydropx-allowlist-storage`. **No branch cut, no push, no PR.** All STATIC gates measured
+against **`91892e0`**, not the stale `b84602a` written into `tasks.md`.
+
+## 19. Commits (5 work units, in order)
+
+| # | SHA | Work unit |
+|---|---|---|
+| 11 | `f6bed97` | `test(backend): pin the skydropx carrier allowlist admin field before it exists` — TC8.1–TC8.3 **RED, committed before GREEN** |
+| 12 | `904ba47` | `feat(backend): expose the carrier allowlist in the skydropx admin form` — TC8.4 GREEN |
+| 13 | `75a2917` | `test(backend): pin the three carrier allowlist write paths against each other` — TC9.1 |
+| 14 | `58e970c` | `test(backend): give the derived middleware guard a realistic allowlist value` — regression repair, §21 |
+| 15 | `4881af9` | `feat(backend): render field help text in the provider settings panel` — TC10.1 |
+
+RED was committed separately and first, per the maintainer's instruction — batch 2 lost an uncommitted test
+block to a stray `git checkout --` and paid a cycle for it.
+
+## 20. Task ledger — batch 3
+
+| Task | State | Evidence |
+|---|---|---|
+| TC8.1 RED | ✅ | **Observed failing.** CSV canonicalisation on both form outputs + array→display-CSV hydration |
+| TC8.2 RED | ✅ | **Observed failing.** `optional: true`, `type: "list"`, `secret: false` |
+| TC8.3 RED | ✅ | **Observed failing.** Semantics 1–6 + the §9.8 negative assertion + example-only token placement |
+| TC8.4 GREEN | ✅ | 29/29 in `form-model.unit.spec.ts`; field appended at the TAIL per D14 |
+| TC9.1 PIN | ✅ **as a PIN, not a RED** | 41/41. The canonicalisers already agreed, so nothing was driven — see §22 finding 1. **Non-vacuity proven by mutation**, not assumed |
+| TC10.1 GREEN | ✅ **no automated coverage, and none claimed** | Generic `helpText` render, 13 lines. Verified by the **admin bundle build**, never the runner |
+| TC11.1–11.4 | ⬜ **OPEN — MANUAL** | §25 carries the operator checklist. **Not covered. Not claimed.** |
+
+## 21. The one regression this batch caused — and why it is good news
+
+Adding the field turned **two tests in `api/admin/provider-settings/__tests__/middlewares.unit.spec.ts`
+RED**. That file is the guard written after the `originEmail`/`originCompany`/`originPhone` incident: it
+**derives** its request bodies from `PROVIDER_FORMS` + `buildUpsertBody`/`buildTestCandidate` rather than
+hand-writing them, then asserts every rendered field survives into the body — precisely so a new form field
+cannot ship without the middleware schema knowing about it. It fired on the first new field since. It worked.
+
+**The schema was already correct** — `api/middlewares.ts:58` and `:106` both carry
+`allowedCarriers: z.array(z.string()).optional()` from PR A. What failed was the **fixture**: the file's
+generic fallback is `` `${field.name}-value` ``, and `allowedCarriers-value` carries a hyphen, which the
+carrier charset rule legitimately drops — so the key never reached the body and the exhaustiveness loop
+failed.
+
+Repaired by adding a realistic value to `SAMPLE_VALUES`, the mechanism the file already uses for `baseUrl`
+and `originEmail`. **Deliberately NOT by relaxing the `toHaveProperty` loop.** Design §6.1 names that exact
+shortcut — downgrading an exhaustive assertion to make your own change pass — as the single most likely way
+a test suite quietly stops being a specification. The loop is the only assertion in the repo that catches a
+form field the middleware does not know about.
+
+## 22. Where the design or tasks turned out to be wrong against the real code
+
+**1. TC9.1 is a PIN, and `tasks.md` says so honestly** ("RED only if the canonicalisers already disagree").
+They agreed, so it passed 41/41 on first run. A green PIN proves nothing on its own, so **non-vacuity was
+established by mutation**: removing `.sort()` from `canonicalizeCarrierInput` turned **7 of the 41 red**, and
+restoring it returned them to green. `sdd-verify` must read TC9.1's green as *"the two bundles currently
+agree"*, not as newly-driven behaviour.
+
+**2. `tasks.md` TC8.4's line anchors had all drifted; none of the symbols had.** `FieldType` is at `:17` as
+written, but `FieldDef` is `:19-26` (matches), `PROVIDER_FORMS.skydropx.fields` `:84-154` (matches),
+`initialFormState` `:196-204` (matches), `buildUpsertBody` `:274-283` (matches), `buildTestCandidate`
+`:304-315` (matches). **TC8.4's anchors were accurate.** TC10.1's were too — `provider-panel.tsx:175` is the
+boolean branch, `:195` the `required` computation, `:198-219` the non-boolean branch, `:206` the `<Input>`.
+Every anchor re-located by symbol before editing; **zero drift to report** in this batch's files.
+
+**3. The R11 scan produced a FALSE ZERO on its first run, from the shell, not the code.** `for t in $TOKENS`
+does **not** word-split an unquoted parameter in zsh (unlike bash), so the loop ran exactly once with the
+whole 19-token string as a single pattern and reported zero hits across all 19 tokens. Caught only because
+the expected hits (`dhl`/`fedex`/`estafeta` in the new `helpText`) were *known to exist* and did not appear.
+Re-run under `bash`: 3 hits, all correct. **Any future runner of this gate must confirm the loop iterates
+before trusting a zero.** A vocabulary gate that silently cannot see anything is worse than no gate.
+
+**4. `buildTestCandidate` now sends `allowedCarriers` to the test-connection probe.** Design C6 prescribes the
+`"list"` branch in all three functions and this follows it literally. Worth stating because the probe issues
+**no quotation at all** (§0.2), so the token list is inert there — carried for schema symmetry (leg 2), not
+for behaviour.
+
+## 23. TDD Cycle Evidence — batch 3
+
+| Task | Test file | Layer | Safety net | RED | GREEN | Triangulate | Refactor |
+|---|---|---|---|---|---|---|---|
+| TC8.1–8.3 | `provider-settings/__tests__/form-model.unit.spec.ts` | Unit | ✅ 18/18 before edit | ✅ **10 of 11 observed failing** | ✅ 29/29 | ✅ upsert / candidate / blank / hydration / round-trip + 5 copy assertions | ➖ none needed |
+| TC8.4 | same | Unit | ✅ 590/591 full suite | — | ✅ 29/29 | — | ➖ |
+| TC9.1 | `provider-settings/__tests__/carrier-allowlist-contract.unit.spec.ts` | Unit (contract) | N/A (new file) | ➖ **PIN — passed untouched**; non-vacuity by mutation (**7 red**) | ✅ 41/41 | ✅ **10-case shared table × 4 assertions** | ➖ |
+| Middleware repair | `api/admin/provider-settings/__tests__/middlewares.unit.spec.ts` | Unit | ✅ was green at 69e02fb | ✅ **2 observed failing** (caused by TC8.4) | ✅ green | ➖ fixture only | ➖ loop deliberately left exhaustive |
+| TC10.1 | **none possible** | — | — | ➖ | ➖ | ➖ | ➖ |
+
+**Honest note on the RED count.** Eleven new tests were added for TC8; **ten were observed failing**. The
+eleventh — *"omits the key entirely when nothing survives canonicalisation"* — passes vacuously when the
+field does not exist, because `not.toHaveProperty` is satisfied by absence. It is a **guard**, meaningful
+only after GREEN. Counting it as an eleventh RED would overstate the evidence, so it is not counted.
+
+**TC10.1 has NO row with a test file, on purpose.** `apps/backend/jest.config.js` sets
+`moduleFileExtensions: ["js","ts","json"]`. `.tsx` is not in it — the runner cannot collect
+`provider-panel.tsx` at all. This is not "hard to test"; it is invisible. Its only gates are
+`pnpm --filter @dtc/backend build` (type + bundle) and **TC11 MANUAL QA**. Any claim of unit coverage on
+that file is false.
+
+### Test totals — batch 3
+
+- Before: **590 passed / 591**, 28 of 29 suites.
+- After: **642 passed / 643**, **29 of 30** suites. **+52 tests, +1 suite, zero new failures.**
+- `form-model.unit.spec.ts`: **18 → 29**. `carrier-allowlist-contract.unit.spec.ts`: **41** (new).
+- The single failure is unchanged and environmental: `openpay-payment › authorizePayment — fresh charge`,
+  caused by untracked `apps/backend/.env:22` setting `OPENPAY_DISABLE_3DS=true`. Reproduces on clean `main`
+  with zero allowlist code. Not this change's, not masked, not "fixed".
+
+## 24. Gate results — batch 3, all against `91892e0`
+
+| Gate | Result | Evidence |
+|---|---|---|
+| TC12.1 Acceptance — full suite | ✅ **PASS** | 642/643, 29 of 30 suites; +52 tests, zero new failures |
+| `tsc --noEmit` | ✅ **PASS** | exit 0. Note: `src/admin` is **excluded** from `tsconfig.json`, so this gate does **not** cover this batch's two main files |
+| **Admin bundle build** | ✅ **PASS** | `pnpm --filter @dtc/backend build` — backend 4.40s, **frontend 19.82s**. The **only** gate that can see a `.tsx` or admin-bundle type error. Run explicitly for that reason |
+| TC12.2 storefront freeze | ✅ **PASS** | `git diff --stat 91892e0 HEAD -- apps/storefront` → empty |
+| TC12.3 label-body freeze | ✅ **PASS** | Re-extracted and `diff`ed: label quotation (14 lines) and shipment body (24 lines) **byte-identical**. This batch changed **zero** lines of `service.ts` |
+| TC12.4 delta-log freeze | ✅ **PASS** | `:1019-1029` → `:1046-1056`, 11 lines, byte-identical |
+| TC12.4 throw-literal freeze | ✅ **PASS** | Throw statement `:1506-1510` → `:1575-1579`, 5 lines, byte-identical. No **production** changed line carries the literal |
+| TC12.5 carrier vocabulary (R11) | ✅ **PASS** | **3 permitted hits**, all `form-model.ts:223`, all inside the `Ejemplo:` clause. Zero constants/enums/unions/sets/option lists. See §22 finding 3 on the false-zero |
+| Extra scope | ✅ **PASS** | Only the 2 deliberately-kept CSVs + this change's own `openspec/` folder |
+| `checkout-shipping-quote-reliability/` | ✅ **untouched** | |
+| New branch / push / PR | ✅ **none** | |
+
+### Budget — batch 3
+
+| File | Prod | Test |
+|---|---|---|
+| `admin/routes/provider-settings/form-model.ts` | **+93 / −1** | — |
+| `admin/routes/provider-settings/components/provider-panel.tsx` | **+13** | — |
+| `admin/.../__tests__/form-model.unit.spec.ts` | — | +180 |
+| `admin/.../__tests__/carrier-allowlist-contract.unit.spec.ts` | — | +175 |
+| `api/admin/provider-settings/__tests__/middlewares.unit.spec.ts` | — | +6 |
+| **Total** | **107** | **361** |
+
+`git diff --shortstat 69e02fb HEAD -- apps/backend/src` → **5 files, 467 insertions / 1 deletion = 468**.
+**Inside** the maintainer's 800-line review budget for this delegation, against a ~145-line forecast for
+TC8+TC9+TC10 — the overage is entirely test lines (361 vs a ~139 forecast), driven by TC9's 10-case shared
+table and TC8.3's six-semantic copy assertions, both of which `tasks.md` mandates by name.
+
+> ⚠️ **REPORTED, NOT SILENTLY SPLIT.** **Slice C as a whole is now 403 + 468 = 871 changed lines**, which
+> **exceeds the 600 ceiling** in TC12.6 against a ~452 forecast. Cumulative `apps/backend/src` from
+> `91892e0` (PR A + slice C, nothing merged to `main`): **19 files, 1811 insertions / 6 deletions = 1817**.
+> This is the orchestrator's / maintainer's call, exactly as TC12.6 requires — the same posture PR A's
+> `size:exception` was handled with. **No split was performed.**
+
+## 25. TC11 — MANUAL QA, still OPEN. Nothing below is covered by any test.
+
+TC11.1–TC11.4 remain **unchecked** in `tasks.md`. The runner cannot reach any of it, and **TC11.3 in
+particular can never be closed by a unit test**: whether Skydropx *honours* `requested_carriers` is
+`MEASURED` in C1 against a **sandbox account, one destination**. The AUTO tests prove the request body
+carries the key and **nothing more**. Conflating those two is the single most likely false claim in this
+change's verification.
+
+The operator checklist is in §25.1 of the return summary and reproduced verbatim in Engram.
+
+### 25.1 Checklist de QA manual — TC11 (para el mantenedor, listo para copiar)
+
+> Correr con el backend levantado (`pnpm --filter @dtc/backend dev`) y el admin en
+> `http://localhost:9000/app`. Ruta: **Configuración → Provider Settings → Skydropx**.
+
+**M1 — TC11.1 · El campo existe, se ve y se puede escribir**
+
+- [ ] En el panel de Skydropx aparece el campo **“Paqueterías permitidas (opcional)”**.
+- [ ] Está **al final del formulario**, debajo de *Client ID* y *Client secret*. Esa posición es
+      deliberada (D14) — no es un error de orden, se reordena cuando aterrice `originColonia`.
+- [ ] La etiqueta **NO** muestra asterisco `*` de campo obligatorio.
+- [ ] Debajo del input se lee el texto de ayuda completo, en gris, y menciona: que la restricción
+      aplica **solo a la cotización del checkout**, que las **guías del panel no se ven afectadas**,
+      que se guarda **en minúsculas y sin espacios**, que **vacío = todas las paqueterías**, que un
+      nombre mal escrito **se ignora en silencio y esa paquetería deja de aparecer**, y que sólo si
+      **todos** los nombres son inválidos el checkout se queda sin tarifas.
+- [ ] El input acepta texto libre y separadores por coma.
+
+**M2 — TC11.2 · Guardar, releer y limpiar**
+
+- [ ] Escribir `FEDEX, dhl , Estafeta` y guardar. El panel reporta éxito.
+- [ ] **Recargar la página.** El campo muestra exactamente **`dhl, estafeta, fedex`** — en
+      minúsculas, sin espacios sobrantes, ordenado alfabéticamente y sin duplicados.
+- [ ] Guardar otra vez **sin tocar nada**. Vuelve a reportar éxito y el valor no cambia.
+- [ ] **Borrar el contenido** del campo y guardar. Recargar: el campo queda **vacío**.
+- [ ] Confirmar en base de datos que la clave **desapareció** (no quedó `[]`):
+      `docker exec mandi-postgres psql -U postgres -d medusa -c "select public_config from provider_setting where provider='skydropx';"`
+      → el JSON **no** debe contener `allowedCarriers`.
+
+**M3 — TC11.3 · Skydropx realmente respeta `requested_carriers` — NINGÚN TEST LO DEMUESTRA**
+
+> Esto está medido **solo en sandbox, un destino, una cuenta** (C1). Los tests automáticos prueban
+> que el body **lleva la clave**, y nada más. **No dar por cubierto lo que sigue.**
+
+- [ ] Con `dhl, estafeta, fedex` guardado, hacer una cotización real desde el checkout de la tienda.
+- [ ] En las opciones de envío ofrecidas, **todas** las paqueterías pertenecen a la lista.
+- [ ] Quitar la restricción (campo vacío) y volver a cotizar el **mismo** carrito: aparecen **más**
+      paqueterías que antes. El conjunto restringido debe ser **subconjunto** del no restringido.
+- [ ] Escribir **un solo** nombre inválido junto a dos válidos (ej. `dhl, fedexx, estafeta`) y
+      cotizar: el checkout **sigue funcionando** y sólo desaparece la paquetería mal escrita.
+      **No hay error ni aviso** — ése es exactamente el riesgo que documenta el texto de ayuda.
+- [ ] Escribir **sólo** nombres inválidos (ej. `noexiste`) y cotizar: el checkout se queda **sin
+      tarifas de paquetería** y cae a la opción plana. Revisar los logs del backend: debe aparecer
+      un `warn` nombrando los tokens aplicados.
+
+**M4 — TC11.4 · Surte efecto sin reiniciar**
+
+- [ ] **Sin reiniciar el backend**, cambiar la lista (por ejemplo quitar `fedex`) y guardar.
+- [ ] Cotizar de nuevo el mismo carrito: la paquetería quitada **ya no aparece**.
+- [ ] Esperar **una sola** cotización más lenta (~0.8–1.0 s extra) justo después de guardar: el
+      cambio genera un `credentialFingerprint` nuevo, se reconstruye el cliente y se descarta su
+      token OAuth cacheado. Es **una vez por guardado** y está aceptado (design §8). Si la lentitud
+      persiste en cotizaciones posteriores, **eso sí es un hallazgo** y hay que reportarlo.
+
+**Verificación cruzada de la guía (spec C2 — la promesa más importante de esta slice)**
+
+- [ ] Con una lista activa que **excluya** alguna paquetería, comprar una **guía desde el panel de
+      administración** eligiendo justamente una paquetería fuera de la lista. **Debe completarse.**
+      La restricción es sólo del checkout.
+- [ ] En los logs debe aparecer un `warn` de divergencia nombrando el pedido, la paquetería comprada
+      y la lista. La compra **nunca** se bloquea.
