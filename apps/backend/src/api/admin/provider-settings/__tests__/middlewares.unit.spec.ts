@@ -35,6 +35,12 @@ import {
 const SAMPLE_VALUES: Record<string, string> = {
   baseUrl: "https://api-pro.skydropx.com/api/v1",
   originEmail: "ops@mandi.mx",
+  // `allowedCarriers` is a `list` field: the generic `${name}-value` carries a
+  // hyphen, which the carrier charset rule legitimately drops, so the key would
+  // never reach the body and the exhaustiveness loop below would fail. The fix
+  // is a realistic value, NOT a relaxed loop — that loop is the only thing
+  // catching a form field the middleware schema does not know about.
+  allowedCarriers: "dhl, fedex, estafeta",
 }
 
 /** Every rendered field of a provider form, populated — nothing left empty. */
