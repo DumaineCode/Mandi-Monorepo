@@ -876,7 +876,8 @@ export default class SkydropxFulfillmentProviderService extends AbstractFulfillm
           },
           deadline
         ),
-      "storefront"
+      "storefront",
+      allowed
     )
 
     const rate = selectCheapestRate(rates)
@@ -1504,7 +1505,15 @@ export default class SkydropxFulfillmentProviderService extends AbstractFulfillm
    */
   private async fetchUsableRates_(
     quote: () => Promise<SkydropxRate[]>,
-    audience: RateAudience
+    audience: RateAudience,
+    /**
+     * The allowlist ACTUALLY sent on this quotation, not the one merely stored
+     * (spec C4 as amended in r2). Optional and passed only by the checkout call
+     * site, so the label path — which by spec C2 sends no `requested_carriers` —
+     * is STRUCTURALLY incapable of emitting the annotation below, rather than
+     * merely expected not to (D4).
+     */
+    appliedAllowlist?: string[]
   ): Promise<SkydropxRate[]> {
     let rates: SkydropxRate[]
     try {
@@ -1529,6 +1538,19 @@ export default class SkydropxFulfillmentProviderService extends AbstractFulfillm
 
     const usable = rates.filter(isUsableRate)
     if (!usable.length) {
+      // C4 diagnostic. Without it a misconfigured allowlist and a genuinely
+      // unserviceable destination are indistinguishable — and the
+      // misconfiguration arrives FASTER (`MEASURED` C1 Q4: ~0.4s and zero poll
+      // rounds), so it is the LESS likely of the two to be noticed. Admin
+      // audience only: this is a server log, never the thrown message.
+      if (appliedAllowlist?.length) {
+        this.logger_.warn(
+          "Skydropx returned no usable rates for a quotation restricted to " +
+            `${appliedAllowlist.join(", ")}. Verify those carrier tokens in the ` +
+            "Skydropx provider settings — an unrecognised token is dropped " +
+            "silently and quotes nothing."
+        )
+      }
       throw new MedusaError(
         MedusaError.Types.UNEXPECTED_STATE,
         "Skydropx returned no usable rates for this shipment."

@@ -1975,6 +1975,57 @@ describe("SkydropxFulfillmentProviderService (PRO)", () => {
         // and double the worst-case checkout latency (F4).
         expect(bodiesOf("/quotations")).toHaveLength(1)
       })
+
+      // --- TC5 · spec C4: the zero-usable-rates diagnostic -------------------
+
+      it("annotates a restricted zero-rate checkout with the applied tokens, leaving the thrown message alone", async () => {
+        quoteOnly([])
+        const { service, logger } = makeService({ allowedCarriers: CANONICAL })
+
+        const error = await rejectionOf(checkout(service))
+
+        // The literal reaches the customer verbatim through the PUBLIC
+        // `POST /store/shipping-options/:id/calculate`. Frozen (D10).
+        expect(error.message).toBe(
+          "Skydropx returned no usable rates for this shipment."
+        )
+        for (const token of CANONICAL) {
+          expect(error.message).not.toContain(token)
+        }
+        expect(error.message).not.toMatch(/\b3\b/)
+
+        const warned = warnings(logger)
+        expect(warned).toContain("dhl")
+        expect(warned).toContain("estafeta")
+        expect(warned).toContain("fedex")
+      })
+
+      it("logs no annotation when a zero-rate checkout was unrestricted", async () => {
+        quoteOnly([])
+        const { service, logger } = makeService()
+
+        const error = await rejectionOf(checkout(service))
+
+        expect(error.type).toBe(MedusaError.Types.UNEXPECTED_STATE)
+        expect(logger.warn).not.toHaveBeenCalled()
+      })
+
+      /**
+       * The test that catches an implementation keying on the CONFIGURED list
+       * instead of the APPLIED one. Spec C2 says the label quotation carries no
+       * `requested_carriers`, so annotating a zero-rate label failure would blame
+       * a restriction that was never applied and send the operator to edit a
+       * field that had nothing to do with the failure (D4).
+       */
+      it("never annotates a zero-rate label quotation, even with a configured allowlist", async () => {
+        quoteOnly([])
+        const { service, logger } = makeService({ allowedCarriers: CANONICAL })
+
+        const error = await rejectionOf(buyLabel(service))
+
+        expect(error.type).toBe(MedusaError.Types.UNEXPECTED_STATE)
+        expect(logger.warn).not.toHaveBeenCalled()
+      })
     })
   })
 
