@@ -2026,6 +2026,90 @@ describe("SkydropxFulfillmentProviderService (PRO)", () => {
         expect(error.type).toBe(MedusaError.Types.UNEXPECTED_STATE)
         expect(logger.warn).not.toHaveBeenCalled()
       })
+
+      // --- TC6 · spec C5: the label-divergence trace -------------------------
+
+      it("logs a divergence trace when a label is bought outside the allowlist, and still completes the purchase", async () => {
+        labelHappyPath(outOfListRates)
+        const { service, logger } = makeService({ allowedCarriers: CANONICAL })
+
+        const result = await buyLabel(service)
+
+        // Visibility only — a provider_name casing drift must produce a spurious
+        // log, never a blocked purchase (F8).
+        expect(result.data).toMatchObject({ shipment_id: "shp_1" })
+        const warned = warnings(logger)
+        expect(warned).toContain("ampm")
+        expect(warned).toContain("42")
+        expect(warned).toContain("dhl")
+      })
+
+      it("emits the divergence entry even when the stored shipping amount is not numeric", async () => {
+        labelHappyPath(outOfListRates)
+        const { service, logger } = makeService({ allowedCarriers: CANONICAL })
+
+        await buyLabel(service, { ...order, shipping_methods: [{ amount: "n/a" }] })
+
+        // An order with no finite quoted amount is exactly the case where the
+        // divergence would otherwise be invisible, so the new entry must NOT
+        // inherit the existing Number.isFinite gate.
+        expect(warnings(logger)).toContain("ampm")
+        // ...and that gate itself stays byte-identical: removing it would make
+        // the pre-change delta log print `quoted=NaN … delta=NaN MXN` (D5).
+        expect(logger.info).not.toHaveBeenCalledWith(
+          expect.stringContaining("quote-vs-label")
+        )
+      })
+
+      it("emits no divergence entry for an in-allowlist purchase and keeps the delta log byte-identical", async () => {
+        labelHappyPath()
+        const { service, logger } = makeService({ allowedCarriers: CANONICAL })
+
+        await buyLabel(service)
+
+        expect(logger.warn).not.toHaveBeenCalled()
+        expect(logger.info).toHaveBeenCalledWith(
+          "Skydropx quote-vs-label rate delta for order #42: " +
+            "quoted=150.5 label=140 delta=-10.50 MXN (carrier=estafeta)"
+        )
+      })
+
+      it("emits nothing new when no allowlist is configured at all", async () => {
+        labelHappyPath(outOfListRates)
+        const { service, logger } = makeService()
+
+        await buyLabel(service)
+
+        expect(logger.warn).not.toHaveBeenCalled()
+      })
+
+      // --- TC7 · spec C6: the audience split stays frozen --------------------
+
+      it("PIN: storefront copy stays generic and admin copy keeps its detail under an active allowlist", async () => {
+        mockApi(fetchMock, {
+          "POST /quotations": () =>
+            jsonResponse(
+              {
+                error: "invalid_client",
+                error_description: "client 'sky_live_abc123' is not authorised",
+              },
+              401
+            ),
+        })
+        const { service } = makeService({ allowedCarriers: CANONICAL })
+
+        const storefrontError = await rejectionOf(checkout(service))
+        expect(storefrontError.message).toBe(
+          "Skydropx could not quote this shipment."
+        )
+        for (const token of CANONICAL) {
+          expect(storefrontError.message).not.toContain(token)
+        }
+        expect(storefrontError.message).not.toMatch(/\b3\b/)
+
+        const adminError = await rejectionOf(buyLabel(service))
+        expect(adminError.message).toContain("sky_live_abc123")
+      })
     })
   })
 

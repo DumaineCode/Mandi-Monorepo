@@ -1055,6 +1055,27 @@ export default class SkydropxFulfillmentProviderService extends AbstractFulfillm
         )
       }
 
+      // C5 divergence trace, APPENDED after the block above rather than folded
+      // into it (D5 / §9.2). The label path is deliberately unrestricted (D2),
+      // so it can buy from a carrier that offers no free pickup — the exact
+      // operational cost this feature exists to remove. That must be visible per
+      // order.
+      //
+      // Deliberately OUTSIDE the `Number.isFinite(quotedAmount)` gate above: an
+      // order with no finite quoted amount is precisely where this divergence
+      // would otherwise go unrecorded. Visibility only — it never blocks, fails
+      // or alters the purchase, so a `provider_name` casing drift costs a
+      // spurious log line and nothing more (F8).
+      const purchasedUnder = activeAllowlist(config)
+      if (purchasedUnder && !purchasedUnder.includes(rate.provider_name)) {
+        this.logger_.warn(
+          `Skydropx label for order #${order?.display_id} was purchased from ` +
+            `${rate.provider_name}, which is outside the configured carrier ` +
+            `allowlist (${purchasedUnder.join(", ")}). The label path is ` +
+            "unrestricted by design; the checkout quotation is not."
+        )
+      }
+
       // Bounded shipment polling (design §4): anchor the deadline once.
       let current = shipment
       // Capped by the shared deadline too: LABEL_POLL_BOUND_MS alone bounded the
