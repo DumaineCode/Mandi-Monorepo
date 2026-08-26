@@ -215,6 +215,19 @@ export const ProviderPanel = ({
                   Saved as {savedMask} — leave blank to keep it.
                 </Text>
               ) : null}
+              {/*
+                Generic by design (spec A6): the panel renders whatever help
+                text a field declares and gains no rule of its own. The
+                allowlist field's copy — the only current producer — lives with
+                the field definition in `form-model.ts`, where it is testable.
+                This file is `.tsx`, outside jest's `moduleFileExtensions`, so
+                nothing below is covered by the unit runner (TC11, MANUAL QA).
+              */}
+              {field.helpText ? (
+                <Text size="small" className="text-ui-fg-subtle">
+                  {field.helpText}
+                </Text>
+              ) : null}
             </div>
           )
         })}
