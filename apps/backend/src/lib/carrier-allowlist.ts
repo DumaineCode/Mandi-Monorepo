@@ -31,10 +31,11 @@ export type CarrierTokenRule =
  * The legal SHAPE of a carrier token — a format rule, never a vocabulary (R11).
  *
  * Trim and lowercase alone are not a format guard. `trim()` strips whitespace,
- * but U+200B ZERO WIDTH SPACE is category Cf, not whitespace, so `"dhl\u200b"`
- * is byte-different from `"dhl"` while rendering identically; a Cyrillic `а`
- * and an NFC/NFD pair do the same. Each is lowercase, trimmed, non-empty and
- * unique, so every earlier rule passed it. Because Skydropx drops an
+ * but U+200B ZERO WIDTH SPACE is category Cf, not whitespace, so a token with
+ * one appended is byte-different from the same token without it while rendering
+ * identically; a Cyrillic lookalike letter and an NFC/NFD pair do the same.
+ * Each is lowercase, trimmed, non-empty and unique, so every earlier rule
+ * passed it. Because Skydropx drops an
  * unrecognised token SILENTLY and quotes the rest normally (C1 Q5), the result
  * is a permanent, symptomless narrowing of the merchant's carrier set.
  *
@@ -130,8 +131,9 @@ export function findCarrierTokenViolations(
     }
 
     // Tested against the trimmed, lowercased entry so this rule stays
-    // orthogonal to the two below: `"DHL"` is a `lowercase` violation and not
-    // also a `charset` one, which keeps each message a single diagnosis.
+    // orthogonal to the two below: an uppercased token is a `lowercase`
+    // violation and not also a `charset` one, which keeps each message a
+    // single diagnosis.
     if (!CARRIER_TOKEN_PATTERN.test(entry.trim().toLowerCase())) {
       violations.push({
         index,
