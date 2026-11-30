@@ -46,31 +46,32 @@ RUN pnpm install --frozen-lockfile
 COPY apps/backend ./apps/backend
 RUN pnpm --filter @dtc/backend run build
 
-# 3) Install runtime deps INSIDE the standalone build output.
-#    npm gives a flat node_modules (no symlinks), so it copies cleanly between
-#    stages. This is the official Medusa v2 production step.
+# 3) Install runtime deps INSIDE the standalone build output, pinned by the
+#    workspace lockfile.
 #
-#    ROOT CAUSE of repeated build failures: this Hetzner build IP got
-#    rate-limited (E429) by registry.npmjs.org after many deploy retries.
-#    Both npmjs.org AND its Yarn/Cloudflare proxy (registry.yarnpkg.com) returned
-#    E429 because the proxy still resolves against npm. registry.npmmirror.com is
-#    an INDEPENDENT mirror (Alibaba CDN, own package copy) that is NOT blocking
-#    this IP — verified working via a direct alpine wget test on the exact
-#    package that was failing. --mount=type=cache persists downloads.
+#    This used to be a plain `npm install` inside .medusa/server. That directory
+#    has no lockfile, so npm resolved every range from scratch on each build:
+#    the same commit could build today and fail tomorrow. It did: a freshly
+#    published @aws-sdk/client-dynamodb required @aws-sdk/dynamodb-codec@^3.973.61
+#    before registry.npmmirror.com had synced it (ETARGET).
 #
-#    --omit=dev: `medusa build` copies package.json verbatim into the standalone
-#    output, devDependencies included. Without this flag the runtime image ships
-#    jest, typescript, vite, ts-node and the SWC toolchain — hundreds of MB of
-#    compilers in a public-facing container, none of it reachable at runtime
-#    because the code is already compiled.
-RUN --mount=type=cache,target=/root/.npm \
-    cd apps/backend/.medusa/server && \
-    npm install --no-audit --no-fund --omit=dev \
-      --registry=https://registry.npmmirror.com \
-      --fetch-retries=5 \
-      --fetch-retry-factor=2 \
-      --fetch-retry-mintimeout=10000 \
-      --fetch-retry-maxtimeout=60000
+#    `pnpm deploy` installs the backend's production dependencies at the exact
+#    versions in pnpm-lock.yaml. Notes on the flags:
+#    - inject-workspace-packages=true: the non-legacy deploy mode. `--legacy`
+#      re-resolves versions and reintroduces the drift described above.
+#    - node-linker=hoisted: flat node_modules with no store symlinks, so it
+#      copies cleanly into the runner stage, as npm's tree did.
+#    - --prod: skips devDependencies (jest, ts-node, SWC, ...). `medusa build`
+#      copies package.json verbatim, devDependencies included, so this matters.
+#    - --prefer-offline: step 1 already filled the pnpm store, so this needs
+#      little or no network. The registry (see .npmrc) is only hit on misses,
+#      which also keeps this build IP away from npmjs.org rate limits (E429).
+RUN pnpm --filter @dtc/backend deploy /prod/backend \
+      --prod --frozen-lockfile --prefer-offline \
+      --config.inject-workspace-packages=true \
+      --config.node-linker=hoisted && \
+    mv /prod/backend/node_modules apps/backend/.medusa/server/node_modules && \
+    rm -rf /prod/backend
 
 ############################
 # Runner
