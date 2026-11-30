@@ -76,7 +76,10 @@ export const setCartId = async (cartId: string) => {
   cookies.set("_medusa_cart_id", cartId, {
     maxAge: 60 * 60 * 24 * 7,
     httpOnly: true,
-    sameSite: "strict",
+    // "lax", not "strict": the Openpay 3DS challenge returns via a cross-site
+    // top-level GET to /payment/openpay/return, and a strict cookie is not
+    // sent on that navigation, so the return handler could not find the cart.
+    sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
   })
 }
