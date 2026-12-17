@@ -40,11 +40,54 @@ describe("renderTemplate", () => {
     expect(html).toContain("Skydropx Estándar")
   })
 
-  it("renders the admin notice with the customer email and total in the subject", () => {
-    const { subject, html } = renderTemplate(ORDER_PLACED_ADMIN_TEMPLATE, order as any)
+  it("renders the customer confirmation in the storefront's colors, linking to the orders page", () => {
+    const { html } = renderTemplate(ORDER_PLACED_CUSTOMER_TEMPLATE, order as any)
 
-    expect(subject).toBe("Nueva venta: pedido #42 ($399.00)")
+    expect(html).toContain("#F4EFE4")
+    expect(html).toContain("#9d6e9f")
+    expect(html).toContain('src="https://mandioficial.com/Logo_Crema_trim.png"')
+    expect(html).toContain("url('https://mandioficial.com/email-watermark.png')")
+    expect(html).toContain('href="https://mandioficial.com/account/orders"')
+    expect(html).toContain("$300.00")
+    expect(html).toContain("$99.00")
+  })
+
+  it("renders a grayscale owner notice with the label, where to ship and what to ship", () => {
+    const { subject, html } = renderTemplate(ORDER_PLACED_ADMIN_TEMPLATE, {
+      ...order,
+      label: {
+        status: "ready",
+        label_url: "https://labels.example/1.pdf",
+        tracking_number: "TRK1",
+        carrier: "dhl",
+      },
+    } as any)
+
+    expect(subject).toBe("Pedido #42 ($399.00): guía lista")
+    expect(html).toContain('href="https://labels.example/1.pdf"')
+    expect(html).toContain("TRK1")
+    expect(html).toContain("DHL")
+    expect(html).toContain("Ana López")
+    expect(html).toContain("Jarabe &lt;Mango&gt;")
+    expect(html).toContain("2×")
     expect(html).toContain("mailto:cliente@example.com")
+    // Grayscale only: none of the storefront's brand colors.
+    expect(html).not.toMatch(/#9d6e9f|#3a1645|#F4EFE4/i)
+  })
+
+  it("tells the owner to buy the label by hand when the purchase failed", () => {
+    const { subject, html } = renderTemplate(ORDER_PLACED_ADMIN_TEMPLATE, {
+      ...order,
+      id: "order_01ABC",
+      label: { status: "failed", reason: "Skydropx label purchase failed: <boom>" },
+    } as any)
+
+    expect(subject).toBe("Pedido #42 ($399.00): NO se pudo comprar la guía")
+    expect(html).toContain("No se pudo comprar la guía")
+    expect(html).toContain("Hazlo manualmente")
+    expect(html).toContain("&lt;boom&gt;")
+    expect(html).toContain('href="https://backend.mandioficial.com/app/orders/order_01ABC"')
+    expect(html).toContain("Comprar guía en el admin")
   })
 
   it("escapes customer-provided values", () => {
@@ -141,7 +184,7 @@ describe("ResendNotificationProviderService.send", () => {
     expect(body).toMatchObject({
       from: "MANDI <pedidos@mandioficial.com>",
       to: ["owner@example.com"],
-      subject: "Nueva venta: pedido #42 ($399.00)",
+      subject: "Pedido #42 ($399.00): sin guía",
       reply_to: "cliente@example.com",
     })
   })

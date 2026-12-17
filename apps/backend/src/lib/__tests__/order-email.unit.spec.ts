@@ -1,4 +1,9 @@
-import { buildOrderEmailData, parseRecipients, toAmount } from "../order-email"
+import {
+  ORDER_EMAIL_FIELDS,
+  buildOrderEmailData,
+  parseRecipients,
+  toAmount,
+} from "../order-email"
 
 describe("parseRecipients", () => {
   it("splits, trims and drops empty entries", () => {
@@ -39,6 +44,7 @@ describe("buildOrderEmailData", () => {
     })
 
     expect(data).toMatchObject({
+      id: "order_1",
       display_id: 5,
       email: "c@x.com",
       total: 250,
@@ -48,3 +54,28 @@ describe("buildOrderEmailData", () => {
     })
   })
 })
+
+describe("ORDER_EMAIL_FIELDS", () => {
+  it("asks for whole items and shipping methods, so quantities and prices are not 0", () => {
+    expect(ORDER_EMAIL_FIELDS).toEqual(expect.arrayContaining(["items.*", "shipping_methods.*", "total"]))
+    expect(ORDER_EMAIL_FIELDS).not.toContain("items.quantity")
+    expect(ORDER_EMAIL_FIELDS).not.toContain("items.unit_price")
+  })
+})
+
+describe("buildOrderEmailData prices", () => {
+  it("uses the products subtotal and falls back to unit price × quantity for a line", () => {
+    const data = buildOrderEmailData({
+      display_id: 7,
+      currency_code: "mxn",
+      subtotal: 399,
+      item_subtotal: 300,
+      total: 399,
+      items: [{ product_title: "Jarabe", quantity: 2, unit_price: 150 }],
+    })
+
+    expect(data.subtotal).toBe(300)
+    expect(data.items[0].total).toBe(300)
+  })
+})
+

@@ -55,7 +55,12 @@ describe("buildShipmentEmails", () => {
       {
         to: "buyer@example.com",
         template: SHIPMENT_SENT_CUSTOMER_TEMPLATE,
-        data: { display_id: 12, first_name: "Ana", tracking_number: "TRK1", carrier: "dhl" },
+        data: {
+          display_id: 12,
+          first_name: "Ana",
+          tracking_number: "TRK1",
+          carrier: "dhl",
+        },
       },
     ])
   })

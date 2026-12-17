@@ -1,8 +1,14 @@
-import type { OrderEmailData } from "../modules/resend-notification/templates"
+import type { OrderEmailData, OrderEmailItem } from "../modules/resend-notification/templates"
 
 /**
- * Fields the order.placed subscriber reads through Query. Totals are listed
- * explicitly because `items.*` does not include the computed line totals.
+ * Fields the order emails read through Query.
+ *
+ * Items and shipping methods are requested with wildcards, as Medusa's own
+ * store order route does: an order item's quantity and its line item's price
+ * live in two tables, and the order module only merges both for the wildcard.
+ * Asking for single columns (`items.quantity`, `items.unit_price`) left them
+ * empty, so every computed total came out as 0. Asking for any order total
+ * makes the order module compute the order totals and each item's `total`.
  */
 export const ORDER_EMAIL_FIELDS = [
   "id",
@@ -11,17 +17,17 @@ export const ORDER_EMAIL_FIELDS = [
   "currency_code",
   "total",
   "subtotal",
+  "item_subtotal",
   "shipping_total",
   "discount_total",
   "tax_total",
-  "items.title",
-  "items.product_title",
-  "items.variant_title",
-  "items.quantity",
-  "items.unit_price",
-  "items.total",
+  "items.*",
+  "items.tax_lines.*",
+  "items.adjustments.*",
+  "shipping_methods.*",
+  "shipping_methods.tax_lines.*",
+  "shipping_methods.adjustments.*",
   "shipping_address.*",
-  "shipping_methods.name",
 ]
 
 /**
@@ -50,19 +56,30 @@ export function parseRecipients(value: string | undefined): string[] {
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function buildOrderEmailData(order: any): OrderEmailData {
   const address = order.shipping_address
+  const items: OrderEmailItem[] = (order.items ?? []).map((item: any) => {
+    const quantity = Number(item.quantity) || 0
+    const unitPrice = toAmount(item.unit_price)
+    return {
+      title: item.product_title || item.title || "",
+      variant_title: item.variant_title ?? null,
+      quantity,
+      unit_price: unitPrice,
+      // The computed line total; unit price × quantity if it is missing.
+      total: item.total != null ? toAmount(item.total) : unitPrice * quantity,
+    }
+  })
 
   return {
+    id: order.id ?? null,
     display_id: order.display_id ?? order.id,
     email: order.email ?? "",
     currency_code: order.currency_code ?? "mxn",
-    items: (order.items ?? []).map((item: any) => ({
-      title: item.product_title || item.title || "",
-      variant_title: item.variant_title ?? null,
-      quantity: Number(item.quantity) || 0,
-      unit_price: toAmount(item.unit_price),
-      total: toAmount(item.total),
-    })),
-    subtotal: toAmount(order.subtotal),
+    items,
+    // `item_subtotal` is the products alone; `subtotal` also counts shipping.
+    subtotal:
+      order.item_subtotal != null
+        ? toAmount(order.item_subtotal)
+        : items.reduce((sum, item) => sum + item.total, 0),
     shipping_total: toAmount(order.shipping_total),
     discount_total: toAmount(order.discount_total),
     tax_total: toAmount(order.tax_total),

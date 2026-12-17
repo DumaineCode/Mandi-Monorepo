@@ -85,6 +85,20 @@ describe("sendShipmentEmails", () => {
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("resend down"))
   })
 
+  it("leaves the owner email to order.placed for an automatic label, but still tells the customer", async () => {
+    const automatic = {
+      ...order,
+      fulfillments: [{ ...order.fulfillments[0], metadata: { auto_label: true } }],
+    }
+    const { container, createNotifications } = makeContainer(automatic)
+
+    await sendShipmentEmails(container as any, { order_id: "order_1", fulfillment_id: "ful_1" })
+
+    expect(createNotifications.mock.calls.map(([n]) => [n.to, n.template])).toEqual([
+      ["buyer@example.com", SHIPMENT_SENT_CUSTOMER_TEMPLATE],
+    ])
+  })
+
   it("sends nothing for a missing order", async () => {
     const { container, createNotifications } = makeContainer(null)
 
