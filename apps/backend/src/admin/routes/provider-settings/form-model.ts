@@ -30,6 +30,8 @@ export interface FieldDef {
   placeholder?: string
   /** Operator-facing explanation rendered under the input by the panel. */
   helpText?: string
+  /** List fields only: the token shape. Defaults to the carrier-name pattern. */
+  tokenPattern?: RegExp
 }
 
 /**
@@ -50,25 +52,34 @@ export interface FieldDef {
 const CARRIER_TOKEN_PATTERN = /^[a-z0-9_]+$/
 
 /**
+ * Admin-bundle copy of `SERVICE_TOKEN_PATTERN` in `src/lib/service-category.ts`
+ * (`carrier:service_code`), for the Standard / Express service-code fields.
+ */
+const SERVICE_TOKEN_PATTERN = /^[a-z0-9_]+:[a-z0-9_]+$/
+
+/**
  * Admin-bundle copy of `findUnparseableCarrierCsv`: the tokens
  * `canonicalizeCarrierInput` would drop, trimmed but otherwise as typed, so the
  * panel can refuse the save and name them instead of saving a narrower list.
  */
-export function findInvalidCarrierInput(raw: string): string[] {
+export function findInvalidCarrierInput(
+  raw: string,
+  pattern: RegExp = CARRIER_TOKEN_PATTERN
+): string[] {
   return raw
     .split(",")
     .map((token) => token.trim())
-    .filter(
-      (token) =>
-        token.length > 0 && !CARRIER_TOKEN_PATTERN.test(token.toLowerCase())
-    )
+    .filter((token) => token.length > 0 && !pattern.test(token.toLowerCase()))
 }
 
-export function canonicalizeCarrierInput(raw: string): string[] {
+export function canonicalizeCarrierInput(
+  raw: string,
+  pattern: RegExp = CARRIER_TOKEN_PATTERN
+): string[] {
   const unique = new Set<string>()
   for (const token of raw.split(",")) {
     const canonical = token.trim().toLowerCase()
-    if (CARRIER_TOKEN_PATTERN.test(canonical)) {
+    if (pattern.test(canonical)) {
       unique.add(canonical)
     }
   }
@@ -239,6 +250,32 @@ export const PROVIDER_FORMS: Record<string, ProviderFormDef> = {
           "nombres de la lista son inválidos, el checkout se queda sin " +
           "tarifas de paquetería. Ejemplo: dhl, fedex, estafeta.",
       },
+      {
+        name: "standardServiceCodes",
+        label: "Servicios de envío estándar (opcional)",
+        type: "list",
+        secret: false,
+        optional: true,
+        tokenPattern: SERVICE_TOKEN_PATTERN,
+        helpText:
+          "Lista separada por comas con el formato paquetería:código_de_servicio. " +
+          "El envío estándar cobra la tarifa más barata de estos servicios. Si se " +
+          "deja vacío, usa todos los servicios que no estén en la lista de express. " +
+          "Ejemplo: dhl:standard, fedex:fedex_ground.",
+      },
+      {
+        name: "expressServiceCodes",
+        label: "Servicios de envío express (opcional)",
+        type: "list",
+        secret: false,
+        optional: true,
+        tokenPattern: SERVICE_TOKEN_PATTERN,
+        helpText:
+          "Lista separada por comas con el formato paquetería:código_de_servicio. " +
+          "El envío express cobra la tarifa más barata de estos servicios. Si se " +
+          "deja vacío, el envío express no se cotiza. " +
+          "Ejemplo: dhl:express, fedex:standard_overnight.",
+      },
     ],
   },
   mercadopago: {
@@ -373,8 +410,8 @@ export function buildUpsertBody(
     }
     if (field.type === "list") {
       const raw = asString(form.values[field.name])
-      invalidCarriers.push(...findInvalidCarrierInput(raw))
-      const tokens = canonicalizeCarrierInput(raw)
+      invalidCarriers.push(...findInvalidCarrierInput(raw, field.tokenPattern))
+      const tokens = canonicalizeCarrierInput(raw, field.tokenPattern)
       // Omit rather than send `[]`: absent is the only shape byte-identical to
       // a row that never had the key, which is what makes "empty means all
       // carriers" true of a saved row and not just of a fresh one (spec A4).
@@ -416,7 +453,10 @@ export function buildTestCandidate(
       continue
     }
     if (field.type === "list") {
-      const tokens = canonicalizeCarrierInput(asString(form.values[field.name]))
+      const tokens = canonicalizeCarrierInput(
+        asString(form.values[field.name]),
+        field.tokenPattern
+      )
       if (tokens.length > 0) {
         candidate[field.name] = tokens
       }

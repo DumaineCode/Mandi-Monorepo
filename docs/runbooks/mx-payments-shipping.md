@@ -131,9 +131,28 @@ usable payment/quote until credentials are saved.
    **service zone** covering Mexico. Give the location an address with a
    valid **postal code** — it is the Skydropx origin zip (falls back to
    `SKYDROPX_ORIGIN_ZIP` when absent).
-2. Create a shipping option in that zone:
-   - Provider: **Skydropx**, fulfillment option: `Envío estándar`
-     (`skydropx-standard`), price type: **Calculated**.
+2. Create the Skydropx shipping options in that zone, both with price type
+   **Calculated**:
+   - Fulfillment option `Envío estándar` (`skydropx-standard`).
+   - Fulfillment option `Envío express` (`skydropx-express`).
+
+   Each option charges the cheapest Skydropx rate of its category. Categories
+   are set in **Admin > Provider Settings > Skydropx** as comma-separated
+   `carrier:service_code` tokens (for example `dhl:express,
+   fedex:standard_overnight`):
+   - **Servicios de envío express**: the rates Express may use. Empty means
+     Express does not quote.
+   - **Servicios de envío estándar**: the rates Standard may use. Empty means
+     every rate not listed as Express.
+
+   The label bought for an order uses the same category the customer paid
+   for. Service codes come from the Skydropx quotation (`provider_name` and
+   `provider_service_code`), and categories are not inferred from delivery
+   days.
+   An order paid with a non-Skydropx option (for example the manual flat-rate
+   fallback) carries no Skydropx category, so a Skydropx fulfillment created
+   for it is refused with "Unknown Skydropx shipping option." instead of
+   guessing one.
 3. **Keep the existing manual flat-rate option** in the zone. It is the
    graceful-degradation path: when a Skydropx quote fails (missing dims,
    timeout, zero rates), checkout still completes with the manual option.

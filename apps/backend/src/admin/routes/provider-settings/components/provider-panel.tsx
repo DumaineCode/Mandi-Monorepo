@@ -80,8 +80,9 @@ export const ProviderPanel = ({
       if (invalidCarriers.length > 0) {
         return Promise.reject(
           new Error(
-            `Unrecognized carrier name(s): ${invalidCarriers.join(", ")}. ` +
-              "Use lowercase letters, digits or underscores (for example: dhl, fedex). Nothing was saved."
+            `Invalid list value(s): ${invalidCarriers.join(", ")}. ` +
+              "Carriers use lowercase letters, digits or underscores (dhl, fedex); " +
+              "service codes use carrier:service_code (dhl:express). Nothing was saved."
           )
         )
       }

@@ -159,6 +159,8 @@ describe("validateProviderPayload", () => {
       "originCompany",
       "originPhone",
       "allowedCarriers",
+      "standardServiceCodes",
+      "expressServiceCodes",
     ])
     // The allowlist is non-secret: a secret field is made mandatory again on
     // every mode switch, which would break saves for every merchant who never
@@ -352,6 +354,51 @@ describe("validateProviderPayload", () => {
    * error-free checkout outage — format validation is a hard requirement, and
    * the rejection has to name the entry and the rule so one save diagnoses it.
    */
+  describe("skydropx shipping category service codes", () => {
+    const body = (extra: Record<string, unknown>) => ({
+      mode: "production",
+      originZip: "64000",
+      clientId: "sd_client_1234",
+      clientSecret: "sd_secret_12345678",
+      ...extra,
+    })
+
+    it.each(["standardServiceCodes", "expressServiceCodes"])(
+      "stores %s canonical: lowercase, trimmed, de-duplicated and sorted",
+      (field) => {
+        const result = validateProviderPayload(
+          "skydropx",
+          body({ [field]: [" FedEx:Standard_Overnight ", "dhl:express", "dhl:express"] }),
+          null
+        )
+
+        expect(result.publicConfig[field]).toEqual([
+          "dhl:express",
+          "fedex:standard_overnight",
+        ])
+      }
+    )
+
+    it.each(["standardServiceCodes", "expressServiceCodes"])(
+      "rejects %s tokens without a carrier:service_code shape, naming each one",
+      (field) => {
+        expect(() =>
+          validateProviderPayload("skydropx", body({ [field]: ["dhl express", "dhl:express", "fedex"] }), null)
+        ).toThrow(/dhl express[\s\S]*fedex/)
+      }
+    )
+
+    it("drops an empty list instead of storing []", () => {
+      const result = validateProviderPayload(
+        "skydropx",
+        body({ expressServiceCodes: [] }),
+        null
+      )
+
+      expect(result.publicConfig).not.toHaveProperty("expressServiceCodes")
+    })
+  })
+
   describe("skydropx allowedCarriers", () => {
     const skydropxBody = (allowedCarriers?: unknown) => ({
       mode: "production",
