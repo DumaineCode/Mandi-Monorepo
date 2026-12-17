@@ -314,6 +314,34 @@ module.exports = defineConfig({
         ],
       },
     },
+    {
+      // Overrides Medusa's default notification module, so the default
+      // "feed" provider (admin in-app notifications) is re-declared here.
+      // Email goes through Resend; without RESEND_API_KEY / RESEND_FROM_EMAIL
+      // the provider logs and skips instead of failing checkout.
+      resolve: '@medusajs/medusa/notification',
+      options: {
+        providers: [
+          {
+            resolve: '@medusajs/medusa/notification-local',
+            id: 'local',
+            options: {
+              name: 'Local Notification Provider',
+              channels: ['feed'],
+            },
+          },
+          {
+            resolve: './src/modules/resend-notification',
+            id: 'resend',
+            options: {
+              channels: ['email'],
+              api_key: process.env.RESEND_API_KEY?.trim(),
+              from: process.env.RESEND_FROM_EMAIL?.trim(),
+            },
+          },
+        ],
+      },
+    },
     ...redisModules,
     ...fileModules,
   ],

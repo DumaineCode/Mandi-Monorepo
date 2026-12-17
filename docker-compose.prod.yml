@@ -136,6 +136,14 @@ services:
       R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:?R2_ACCESS_KEY_ID is required}
       R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:?R2_SECRET_ACCESS_KEY is required}
       R2_PUBLIC_URL: ${R2_PUBLIC_URL:?R2_PUBLIC_URL is required (public custom domain, e.g. https://cdn.example.com)}
+      # Transactional email (Resend). Optional: without the key or sender the
+      # backend logs and skips order emails instead of failing checkout.
+      # RESEND_FROM_EMAIL must use a domain verified in Resend, e.g.
+      # "MANDI <pedidos@mandioficial.com>". ORDER_NOTIFICATION_EMAIL receives the
+      # "new sale" notice; comma-separate several addresses.
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:-}
+      ORDER_NOTIFICATION_EMAIL: ${ORDER_NOTIFICATION_EMAIL:-}
       # Optional key prefix; empty means objects land at the bucket root. Leading
       # and trailing slashes are normalized by the backend, so "media" and
       # "media/" behave identically.
