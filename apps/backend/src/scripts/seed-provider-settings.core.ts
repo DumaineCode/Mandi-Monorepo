@@ -16,6 +16,7 @@
  * - Logs one outcome line per provider + a final summary. NO secret value is
  *   ever logged or written as plaintext.
  */
+import { findUnparseableCarrierCsv, parseCarrierCsv } from "../lib/carrier-allowlist"
 import {
   createProviderSettingsCrypto,
   type ProviderSettingsCrypto,
@@ -115,6 +116,7 @@ const PROVIDER_MAPPINGS: ProviderEnvMapping[] = [
       taxInclusive: "SKYDROPX_TAX_INCLUSIVE",
       consignmentNote: "SKYDROPX_CONSIGNMENT_NOTE",
       packageType: "SKYDROPX_PACKAGE_TYPE",
+      allowedCarriers: "SKYDROPX_ALLOWED_CARRIERS",
     },
     // Skydropx has no sandbox/production concept today — single mode.
     mode: () => "sandbox",
@@ -122,6 +124,11 @@ const PROVIDER_MAPPINGS: ProviderEnvMapping[] = [
       // Service default is tax-inclusive (`config.taxInclusive ?? true`); an
       // explicit "false" opts out.
       taxInclusive: (raw) => raw !== "false",
+      // Same canonicalisation the upsert schema enforces — the seed is the one
+      // write path with no validation layer, so it must not be able to persist
+      // a value the schema would have rejected. Returns `undefined` for a
+      // blank-ish CSV, which `buildPublicConfig` then drops entirely.
+      allowedCarriers: (raw) => parseCarrierCsv(raw),
     },
   },
   {
@@ -164,7 +171,16 @@ function buildPublicConfig(
   for (const [field, envKey] of Object.entries(mapping.publicEnv)) {
     const raw = env[envKey]
     if (typeof raw === "string" && raw.length > 0) {
-      config[field] = mapping.coerce?.[field] ? mapping.coerce[field](raw) : raw
+      // A coercion may legitimately yield nothing (e.g. a CSV of only
+      // separators). Generic and provider-agnostic on purpose: "coerced to
+      // nothing" must mean NO KEY, never an empty value, because a present-but-
+      // empty key is not byte-identical to a row that never had one.
+      const value = mapping.coerce?.[field]
+        ? mapping.coerce[field](raw)
+        : raw
+      if (value !== undefined) {
+        config[field] = value
+      }
     }
   }
   return Object.keys(config).length > 0 ? config : null
@@ -195,6 +211,13 @@ async function seedProvider(
   if (missing.length > 0) {
     logger.warn(`[seed-provider-settings] ${provider}: skipped-incomplete — missing required env var(s): ${missing.join(", ")}. Not seeded (no partial row written).`)
     return { provider, outcome: "skipped-incomplete", missing }
+  }
+
+  if (provider === "skydropx" && present(env, "SKYDROPX_ALLOWED_CARRIERS")) {
+    const dropped = findUnparseableCarrierCsv(env.SKYDROPX_ALLOWED_CARRIERS ?? "")
+    if (dropped.length > 0) {
+      logger.warn(`[seed-provider-settings] skydropx: SKYDROPX_ALLOWED_CARRIERS has unrecognized carrier token(s) that were dropped: ${dropped.join(", ")}. Use lowercase letters, digits or underscores only.`)
+    }
   }
 
   const rowData = prepareProviderSettingRow(crypto, {

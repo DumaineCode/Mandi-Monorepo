@@ -74,8 +74,19 @@ export const ProviderPanel = ({
     queryClient.invalidateQueries({ queryKey: PROVIDER_SETTINGS_QUERY_KEY })
 
   const saveMutation = useMutation({
-    mutationFn: () =>
-      upsertProviderSettings(def.provider, buildUpsertBody(def, saved, form).body),
+    mutationFn: () => {
+      const { body, invalidCarriers } = buildUpsertBody(def, saved, form)
+      // Refuse rather than save a narrower list than the operator typed.
+      if (invalidCarriers.length > 0) {
+        return Promise.reject(
+          new Error(
+            `Unrecognized carrier name(s): ${invalidCarriers.join(", ")}. ` +
+              "Use lowercase letters, digits or underscores (for example: dhl, fedex). Nothing was saved."
+          )
+        )
+      }
+      return upsertProviderSettings(def.provider, body)
+    },
     onSuccess: (result) => {
       resetFrom(result)
       invalidateList()
@@ -213,6 +224,19 @@ export const ProviderPanel = ({
               {field.secret && savedMask ? (
                 <Text size="small" className="text-ui-fg-subtle">
                   Saved as {savedMask} — leave blank to keep it.
+                </Text>
+              ) : null}
+              {/*
+                Generic by design (spec A6): the panel renders whatever help
+                text a field declares and gains no rule of its own. The
+                allowlist field's copy — the only current producer — lives with
+                the field definition in `form-model.ts`, where it is testable.
+                This file is `.tsx`, outside jest's `moduleFileExtensions`, so
+                nothing below is covered by the unit runner (TC11, MANUAL QA).
+              */}
+              {field.helpText ? (
+                <Text size="small" className="text-ui-fg-subtle">
+                  {field.helpText}
                 </Text>
               ) : null}
             </div>

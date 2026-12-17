@@ -18,6 +18,7 @@ import {
   AbstractFulfillmentProviderService,
   MedusaError,
 } from "@medusajs/framework/utils"
+import { activeAllowlist as canonicalAllowlist } from "../../lib/carrier-allowlist"
 import { SKYDROPX_IDENTIFIER } from "../../lib/constants"
 import {
   credentialFingerprint,
@@ -658,6 +659,21 @@ const describeMissingFields = (
 ): string =>
   missing.map((field) => `${field} (${hints[field] ?? fallback})`).join("; ")
 
+/**
+ * Service-local adapter over the read-time fail-open guard (design D11, spec C1).
+ *
+ * The lib guard is zero-import (D2) and therefore cannot see
+ * `SkydropxCredentials`; this is the thin seam that reads the field and
+ * delegates. Aliased on import because the two share a name by design — the rule
+ * lives in exactly one place and this only supplies it a value.
+ *
+ * Returns the stored list ONLY when it is byte-identical to its own canonical
+ * form; anything else degrades to `undefined`, i.e. today's unrestricted
+ * quoting. It never repairs and never partially sends.
+ */
+const activeAllowlist = (config: SkydropxCredentials): string[] | undefined =>
+  canonicalAllowlist(config.allowedCarriers)
+
 /** A rate is usable only when priced and successful (spec Capability 3). */
 const isUsableRate = (rate: SkydropxRate): boolean =>
   rate.success === true &&
@@ -838,6 +854,7 @@ export default class SkydropxFulfillmentProviderService extends AbstractFulfillm
     // The whole quote-and-poll cycle needs ~18s (measured; see client.ts §1.2);
     // the per-request bound stays ~8s inside `quoteAndPoll_`.
     const deadline = Date.now() + SKYDROPX_QUOTE_CYCLE_BUDGET_MS
+    const allowed = activeAllowlist(config)
     const rates = await this.fetchUsableRates_(
       () =>
         client.quoteAndPoll_(
@@ -846,11 +863,21 @@ export default class SkydropxFulfillmentProviderService extends AbstractFulfillm
               address_from: addressFrom,
               address_to: addressTo,
               parcels: [parcel],
+              // Spread LAST so byte identity is a property of the construction,
+              // not of a reviewer's attention: spreading `{}` contributes no key
+              // and appending preserves the pre-change key order.
+              //
+              // NOT `requested_carriers: allowed` with a possibly-undefined
+              // value: `JSON.stringify` would drop it so the WIRE bytes match,
+              // but the in-memory object would gain a key that every
+              // `Object.keys`, log line and cache-key consumer can see (D3).
+              ...(allowed ? { requested_carriers: allowed } : {}),
             },
           },
           deadline
         ),
-      "storefront"
+      "storefront",
+      allowed
     )
 
     const rate = selectCheapestRate(rates)
@@ -947,6 +974,9 @@ export default class SkydropxFulfillmentProviderService extends AbstractFulfillm
         Date.now() + LABEL_QUOTE_BUDGET_MS,
         fulfillmentDeadline
       )
+      // The label quotation honours the same allowlist as checkout: buying from
+      // an excluded carrier is the exact operational cost the allowlist removes.
+      const allowed = activeAllowlist(config)
       const rates = await this.fetchUsableRates_(
         () =>
           client.quoteAndPoll_(
@@ -955,11 +985,13 @@ export default class SkydropxFulfillmentProviderService extends AbstractFulfillm
                 address_from: addressFrom,
                 address_to: addressTo,
                 parcels: [parcel],
+                ...(allowed ? { requested_carriers: allowed } : {}),
               },
             },
             quoteDeadline
           ),
-        "admin"
+        "admin",
+        allowed
       )
       const rate = selectCheapestRate(rates)
 
@@ -1478,7 +1510,15 @@ export default class SkydropxFulfillmentProviderService extends AbstractFulfillm
    */
   private async fetchUsableRates_(
     quote: () => Promise<SkydropxRate[]>,
-    audience: RateAudience
+    audience: RateAudience,
+    /**
+     * The allowlist ACTUALLY sent on this quotation, not the one merely stored
+     * (spec C4 as amended in r2). Both the checkout and the label call sites
+     * pass it. Rates from carriers outside it are dropped here too, so neither
+     * path can price or buy an excluded carrier even if Skydropx ignores
+     * `requested_carriers` (not proven end to end; see tasks TC11.3).
+     */
+    appliedAllowlist?: string[]
   ): Promise<SkydropxRate[]> {
     let rates: SkydropxRate[]
     try {
@@ -1501,8 +1541,26 @@ export default class SkydropxFulfillmentProviderService extends AbstractFulfillm
       )
     }
 
-    const usable = rates.filter(isUsableRate)
+    const allowedSet = appliedAllowlist?.length ? new Set(appliedAllowlist) : undefined
+    const usable = rates.filter(
+      (rate) =>
+        isUsableRate(rate) &&
+        (!allowedSet || allowedSet.has(String(rate.provider_name).toLowerCase()))
+    )
     if (!usable.length) {
+      // C4 diagnostic. Without it a misconfigured allowlist and a genuinely
+      // unserviceable destination are indistinguishable — and the
+      // misconfiguration arrives FASTER (`MEASURED` C1 Q4: ~0.4s and zero poll
+      // rounds), so it is the LESS likely of the two to be noticed. Admin
+      // audience only: this is a server log, never the thrown message.
+      if (appliedAllowlist?.length) {
+        this.logger_.warn(
+          "Skydropx returned no usable rates for a quotation restricted to " +
+            `${appliedAllowlist.join(", ")}. Verify those carrier tokens in the ` +
+            "Skydropx provider settings — an unrecognised token is dropped " +
+            "silently and quotes nothing."
+        )
+      }
       throw new MedusaError(
         MedusaError.Types.UNEXPECTED_STATE,
         "Skydropx returned no usable rates for this shipment."

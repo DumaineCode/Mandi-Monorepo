@@ -35,6 +35,12 @@ import {
 const SAMPLE_VALUES: Record<string, string> = {
   baseUrl: "https://api-pro.skydropx.com/api/v1",
   originEmail: "ops@mandi.mx",
+  // `allowedCarriers` is a `list` field: the generic `${name}-value` carries a
+  // hyphen, which the carrier charset rule legitimately drops, so the key would
+  // never reach the body and the exhaustiveness loop below would fail. The fix
+  // is a realistic value, NOT a relaxed loop — that loop is the only thing
+  // catching a form field the middleware schema does not know about.
+  allowedCarriers: "dhl, fedex, estafeta",
 }
 
 /** Every rendered field of a provider form, populated — nothing left empty. */
@@ -145,5 +151,65 @@ describe("TestProviderConnectionBody (strip schema)", () => {
     expect(() =>
       TestProviderConnectionBody.parse({ originEmail: "not-an-email" })
     ).toThrow()
+  })
+})
+
+/**
+ * TA3 — the carrier allowlist must survive BOTH body schemas (spec A2).
+ *
+ * The save schema is forced `.strict()`, so a field missing from it fails the
+ * WHOLE skydropx save with "Unrecognized fields"; the test-connection schema
+ * `.strip()`s, so a missing field is dropped silently before it can reach a
+ * probe. Spec A2 requires the two never diverge, which is why ONE body object
+ * is parsed against both here rather than two literals drifting apart.
+ *
+ * Neither carries the token rules on purpose (design m-9): two copies of a rule
+ * is exactly how they diverge. Enforcement lives once, in `skydropxUpsertSchema`.
+ */
+describe("allowedCarriers across both provider-settings body schemas", () => {
+  const strictSave = UpsertProviderSettingsBody.strict()
+  const body = {
+    mode: "sandbox" as const,
+    clientId: "sd_client_1234",
+    clientSecret: "sd_secret_12345678",
+    originZip: "64000",
+    allowedCarriers: ["dhl", "estafeta", "fedex"],
+  }
+  const stripped = (input: unknown) =>
+    TestProviderConnectionBody.parse(input) as Record<string, unknown>
+
+  it("is accepted by BOTH schemas from one and the same body object", () => {
+    expect(strictSave.parse(body).allowedCarriers).toEqual([
+      "dhl",
+      "estafeta",
+      "fedex",
+    ])
+    // `.strip()` would silently drop it — this is what catches that.
+    expect(stripped(body).allowedCarriers).toEqual(["dhl", "estafeta", "fedex"])
+  })
+
+  it("still accepts a body that omits the key entirely", () => {
+    const { allowedCarriers: _omit, ...withoutAllowlist } = body
+
+    expect(strictSave.parse(withoutAllowlist)).not.toHaveProperty(
+      "allowedCarriers"
+    )
+    expect(() => stripped(withoutAllowlist)).not.toThrow()
+  })
+
+  it("carries an empty list through both, for the workflow to normalise", () => {
+    // Clearing the field is `[]` on the wire; "empty means absent" is decided
+    // once, at the upsert projection, not duplicated into the HTTP layer.
+    const cleared = { ...body, allowedCarriers: [] }
+
+    expect(strictSave.parse(cleared).allowedCarriers).toEqual([])
+    expect(stripped(cleared).allowedCarriers).toEqual([])
+  })
+
+  it("rejects a non-array allowlist in both schemas", () => {
+    const malformed = { ...body, allowedCarriers: "dhl" }
+
+    expect(() => strictSave.parse(malformed)).toThrow()
+    expect(() => stripped(malformed)).toThrow()
   })
 })

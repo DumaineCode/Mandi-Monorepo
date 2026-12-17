@@ -77,6 +77,14 @@ export interface SkydropxResolvedConfig {
   originEmail?: string
   originCompany?: string
   originPhone?: string
+  /**
+   * Checkout carrier allowlist: canonical, lowercase, sorted, de-duplicated.
+   * Absent means no restriction. Reaches this shape for free — `public_config`
+   * is spread onto the resolved config — and therefore rides into
+   * `credentialFingerprint`, which is what makes an edit take effect without a
+   * restart (spec A7).
+   */
+  allowedCarriers?: string[]
 }
 
 /**

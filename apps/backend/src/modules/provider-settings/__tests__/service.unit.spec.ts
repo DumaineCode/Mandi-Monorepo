@@ -139,6 +139,31 @@ describe("prepareProviderSettingRow (upsert write path)", () => {
       clientSecret: { last4: "9012", set: true },
     })
   })
+
+  /**
+   * TA4 — the allowlist is public config, never a secret (spec A1). A secret is
+   * made mandatory again on every mode switch, so storing it as one would break
+   * the save for every merchant who never set an allowlist.
+   */
+  it("keeps the allowlist in public_config and out of the encrypted envelope", () => {
+    const row = prepareProviderSettingRow(cryptoSeam, {
+      provider: "skydropx",
+      mode: "production",
+      publicConfig: {
+        originZip: "64000",
+        allowedCarriers: ["dhl", "estafeta", "fedex"],
+      },
+      secrets: { clientId: "sky_client_9876", clientSecret: "sky_secret_98765432" },
+    })
+
+    expect(row.public_config).toMatchObject({
+      allowedCarriers: ["dhl", "estafeta", "fedex"],
+    })
+    for (const token of ["dhl", "estafeta", "fedex"]) {
+      expect(row.encrypted_secrets).not.toContain(token)
+    }
+    expect(row.secret_hints).not.toHaveProperty("allowedCarriers")
+  })
 })
 
 describe("CredentialResolver (read path — fail-safe, cache-aware)", () => {
@@ -378,6 +403,64 @@ describe("CredentialResolver (read path — fail-safe, cache-aware)", () => {
       resolver.invalidate()
       await resolver.resolve("openpay")
       expect(readRow).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  /**
+   * TA4 — `mergeResolvedConfig` spreads `public_config` onto the resolved
+   * config, so the allowlist reaches the runtime (and therefore
+   * `credentialFingerprint`, and therefore `getClient_`'s cache key) for free.
+   *
+   * REGRESSION PINS, not new behaviour: the spread already carried any
+   * `public_config` key. What this slice adds is the TYPE, which the unit runner
+   * cannot see (`@swc/jest` strips types without checking them). They earn their
+   * lines by pinning the two shapes spec A4 depends on.
+   */
+  describe("skydropx carrier allowlist on the resolved config", () => {
+    const skydropxRow = (
+      publicConfig: Record<string, unknown>
+    ): ProviderSettingRowLike => ({
+      provider: "skydropx",
+      mode: "production",
+      is_enabled: true,
+      public_config: publicConfig,
+      encrypted_secrets: cryptoSeam.encryptSecrets("skydropx", {
+        clientId: "sky_client_9876",
+        clientSecret: "sky_secret_98765432",
+      }),
+      secret_hints: null,
+    })
+
+    const resolveWith = async (publicConfig: Record<string, unknown>) => {
+      const { resolver } = makeResolver({ row: skydropxRow(publicConfig) })
+      return (await resolver.resolve("skydropx")) as unknown as Record<
+        string,
+        unknown
+      >
+    }
+
+    it("carries a stored allowlist onto the resolved config", async () => {
+      const resolved = await resolveWith({
+        originZip: "64000",
+        allowedCarriers: ["dhl", "estafeta", "fedex"],
+      })
+
+      expect(resolved.allowedCarriers).toEqual(["dhl", "estafeta", "fedex"])
+    })
+
+    it("resolves a pre-existing row with NO allowlist property at all", async () => {
+      const resolved = await resolveWith({ originZip: "64000", taxInclusive: true })
+
+      // Not `[]` and not an `undefined`-valued key: a row saved before this
+      // change must resolve byte-identically to how it always did (spec A4).
+      expect(resolved).not.toHaveProperty("allowedCarriers")
+      expect(Object.keys(resolved).sort()).toEqual([
+        "baseUrl",
+        "clientId",
+        "clientSecret",
+        "originZip",
+        "taxInclusive",
+      ])
     })
   })
 })

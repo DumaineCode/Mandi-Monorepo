@@ -51,6 +51,11 @@ export const UpsertProviderSettingsBody = z.object({
   originEmail: z.string().email().optional(),
   originCompany: z.string().optional(),
   originPhone: z.string().optional(),
+  // Checkout carrier allowlist. Bare array on purpose: the token rules would
+  // have to be duplicated into `TestProviderConnectionBody` too, and two copies
+  // of a rule is exactly how the two schemas diverge. Enforcement lives once,
+  // in `skydropxUpsertSchema`, beside the projection that writes the row.
+  allowedCarriers: z.array(z.string()).optional(),
   // mercadopago
   accessToken: z.string().optional(),
   webhookSecret: z.string().optional(),
@@ -95,6 +100,10 @@ export const TestProviderConnectionBody = z
     originEmail: z.string().email().optional(),
     originCompany: z.string().optional(),
     originPhone: z.string().optional(),
+    // Same bare shape as the save schema — spec A2 requires the two never
+    // diverge in what they accept, and `.strip()` would silently drop the field
+    // if it were listed in only one of them.
+    allowedCarriers: z.array(z.string()).optional(),
     // mercadopago
     accessToken: z.string().optional(),
     webhookSecret: z.string().optional(),

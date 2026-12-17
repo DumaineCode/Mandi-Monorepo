@@ -158,7 +158,12 @@ describe("validateProviderPayload", () => {
       "originEmail",
       "originCompany",
       "originPhone",
+      "allowedCarriers",
     ])
+    // The allowlist is non-secret: a secret field is made mandatory again on
+    // every mode switch, which would break saves for every merchant who never
+    // sets one (spec A1).
+    expect(PROVIDER_SECRET_FIELDS.skydropx).not.toContain("allowedCarriers")
     // Legacy single-secret apiKey is no longer a skydropx field anywhere.
     expect(PROVIDER_SECRET_FIELDS.skydropx).not.toContain("apiKey")
     expect(PROVIDER_PUBLIC_FIELDS.skydropx).not.toContain("apiKey")
@@ -336,6 +341,163 @@ describe("validateProviderPayload", () => {
       "accessToken",
       "webhookSecret",
     ])
+  })
+
+  /**
+   * TA2 — carrier allowlist (spec A2/A3/A4).
+   *
+   * Skydropx matching is exact-string, lowercase-only and untrimmed
+   * (`MEASURED` C1 Q3: every malformed token returns HTTP 201 with an empty
+   * rates array in ~0.4s). A malformed token is therefore a silent, fast,
+   * error-free checkout outage — format validation is a hard requirement, and
+   * the rejection has to name the entry and the rule so one save diagnoses it.
+   */
+  describe("skydropx allowedCarriers", () => {
+    const skydropxBody = (allowedCarriers?: unknown) => ({
+      mode: "production",
+      originZip: "64000",
+      clientId: "sd_client_1234",
+      clientSecret: "sd_secret_12345678",
+      ...(allowedCarriers === undefined ? {} : { allowedCarriers }),
+    })
+
+    const rejectionFor = (allowedCarriers: unknown): string => {
+      try {
+        validateProviderPayload("skydropx", skydropxBody(allowedCarriers), null)
+      } catch (error) {
+        return String((error as MedusaError).message)
+      }
+      throw new Error(
+        `Expected ${JSON.stringify(allowedCarriers)} to be rejected, but the save succeeded.`
+      )
+    }
+
+    it.each([
+      ["uppercase", ["DHL"], "DHL", /lowercase/i],
+      ["mixed case", ["dhl", "Fedex"], "Fedex", /lowercase/i],
+      ["untrimmed", [" dhl "], "allowedCarriers[0]", /whitespace/i],
+      ["empty-string", ["dhl", ""], "allowedCarriers[1]", /empty/i],
+      ["duplicate", ["dhl", "dhl"], "dhl", /duplicate/i],
+      // Proves the charset rule reaches the ENFORCEMENT boundary, not just the
+      // pure function — the confusable matrix itself lives in the lib spec.
+      ["zero-width space", ["dhl\u200b"], "\\u200b", /only lowercase/i],
+    ])("rejects a %s token, naming the entry and the rule", (
+      _label,
+      tokens,
+      named,
+      rulePattern
+    ) => {
+      const message = rejectionFor(tokens)
+
+      expect(message).toContain(named as string)
+      expect(message).toMatch(rulePattern as RegExp)
+    })
+
+    it("reports EVERY violation of a hostile paste in one save (D8)", () => {
+      const message = rejectionFor(["DHL", " fedex ", "", "dhl", "dhl"])
+
+      expect(message).toMatch(/lowercase/i)
+      expect(message).toMatch(/whitespace/i)
+      expect(message).toMatch(/empty/i)
+      expect(message).toMatch(/duplicate/i)
+    })
+
+    it("throws INVALID_DATA for a malformed allowlist, like every other rule", () => {
+      let caught: unknown
+      try {
+        validateProviderPayload("skydropx", skydropxBody(["DHL"]), null)
+      } catch (error) {
+        caught = error
+      }
+
+      expect(caught).toBeInstanceOf(MedusaError)
+      expect((caught as MedusaError).type).toBe(MedusaError.Types.INVALID_DATA)
+    })
+
+    it("accepts the merchant's canonical list and persists it", () => {
+      const result = validateProviderPayload(
+        "skydropx",
+        skydropxBody(["dhl", "estafeta", "fedex"]),
+        null
+      )
+
+      expect(result.publicConfig.allowedCarriers).toEqual([
+        "dhl",
+        "estafeta",
+        "fedex",
+      ])
+      // Non-secret: it never enters the encrypted envelope (spec A1).
+      expect(result.secrets).toEqual({
+        clientId: "sd_client_1234",
+        clientSecret: "sd_secret_12345678",
+      })
+    })
+
+    /**
+     * Ordering is normalised, never policed — a `curl` or seed writer must not
+     * be able to 400 on a correct list (spec A3). Canonical order is
+     * correctness, not cosmetics: `credentialFingerprint` hashes array values in
+     * order, so two logically identical lists would fragment the client cache.
+     */
+    it("stores an unsorted list sorted, rather than rejecting it", () => {
+      const result = validateProviderPayload(
+        "skydropx",
+        skydropxBody(["fedex", "dhl", "estafeta"]),
+        null
+      )
+
+      expect(result.publicConfig.allowedCarriers).toEqual([
+        "dhl",
+        "estafeta",
+        "fedex",
+      ])
+    })
+
+    it("writes NO key when the client clears the field with [] (spec A4)", () => {
+      const result = validateProviderPayload("skydropx", skydropxBody([]), null)
+
+      expect(result.publicConfig).not.toHaveProperty("allowedCarriers")
+      // Non-vacuous: the projection ran and produced the other public fields.
+      expect(result.publicConfig).toMatchObject({ originZip: "64000" })
+    })
+
+    it("writes NO key when the field is omitted entirely", () => {
+      const result = validateProviderPayload("skydropx", skydropxBody(), null)
+
+      expect(result.publicConfig).not.toHaveProperty("allowedCarriers")
+      expect(result.publicConfig).toMatchObject({ originZip: "64000" })
+    })
+
+    /**
+     * Spec A1 scenario 2: the allowlist is NOT a secret, so a mode switch —
+     * which does force every secret to be re-entered — must not force the
+     * allowlist to be re-entered too.
+     */
+    it("lets a mode switch succeed without the allowlist being re-entered", () => {
+      const existing = {
+        mode: "sandbox",
+        secret_hints: {
+          clientId: { last4: "1234", set: true as const },
+          clientSecret: { last4: "5678", set: true as const },
+        },
+      }
+
+      const result = validateProviderPayload(
+        "skydropx",
+        skydropxBody(),
+        existing
+      )
+
+      expect(result.mode).toBe("production")
+      expect(result.publicConfig).not.toHaveProperty("allowedCarriers")
+      expect(result.retainedSecretFields).toEqual([])
+    })
+
+    it("rejects a non-array allowlist at the schema level", () => {
+      expect(() =>
+        validateProviderPayload("skydropx", skydropxBody("dhl"), null)
+      ).toThrow(/allowedCarriers/)
+    })
   })
 
   it("honours is_enabled=false in the payload", () => {

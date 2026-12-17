@@ -365,3 +365,203 @@ describe("buildTestCandidate", () => {
     expect(candidate).toEqual({ mode: "sandbox" })
   })
 })
+
+/**
+ * Slice C — the ADMIN half of the carrier allowlist (specs A3, A4, A6).
+ *
+ * `components/provider-panel.tsx` is `.tsx`, and `jest.config.js` does not list
+ * `tsx` in `moduleFileExtensions`, so the panel is structurally uncollectable by
+ * this runner — not "hard to test", invisible. Every property the panel reads
+ * off the field definition is therefore asserted HERE, because this is the only
+ * place it can be asserted at all. Rendering itself stays MANUAL QA (TC11).
+ *
+ * Carrier tokens appear in this file as test data. That is explicitly permitted
+ * by R11, which forbids a carrier VOCABULARY in production source (constants,
+ * enums, unions, validation sets, option lists) — not the characters existing.
+ */
+describe("skydropx carrier allowlist field (slice C)", () => {
+  const field = PROVIDER_FORMS.skydropx.fields.find(
+    (f) => f.name === "allowedCarriers"
+  )
+
+  /** A complete skydropx form with the allowlist input carrying `entered`. */
+  const skydropxForm = (entered: string): ProviderFormState => ({
+    mode: "sandbox",
+    isEnabled: true,
+    values: {
+      originZip: "01000",
+      originEmail: "ops@mandi.mx",
+      clientId: "cid_abc",
+      clientSecret: "csecret_abcdefgh",
+      allowedCarriers: entered,
+    },
+    booleans: { taxInclusive: false },
+  })
+
+  /**
+   * D13 — the panel computes `required = field.secret ? … : !field.optional`.
+   * Without `optional: true` it renders a required `*` on a field whose whole
+   * semantic is "empty means all carriers", so an operator either invents a
+   * value he does not want — restricting his own checkout by accident — or
+   * concludes the form is broken.
+   */
+  it("declares the allowlist as an optional, public, list-typed field", () => {
+    expect(field).toBeDefined()
+    expect(field?.type).toBe("list")
+    expect(field?.secret).toBe(false)
+    expect(field?.optional).toBe(true)
+  })
+
+  it("canonicalises the entered CSV into a sorted, de-duplicated, lowercase list on save", () => {
+    const { body } = buildUpsertBody(
+      PROVIDER_FORMS.skydropx,
+      null,
+      skydropxForm("DHL, dhl , Fedex,,estafeta")
+    )
+
+    expect(body.allowedCarriers).toEqual(["dhl", "estafeta", "fedex"])
+  })
+
+  it("canonicalises the same CSV identically on the test-connection candidate", () => {
+    const candidate = buildTestCandidate(
+      PROVIDER_FORMS.skydropx,
+      skydropxForm("DHL, dhl , Fedex,,estafeta")
+    )
+
+    expect(candidate.allowedCarriers).toEqual(["dhl", "estafeta", "fedex"])
+  })
+
+  it("reports every token it cannot parse instead of dropping it silently", () => {
+    const { invalidCarriers } = buildUpsertBody(
+      PROVIDER_FORMS.skydropx,
+      null,
+      skydropxForm("dhl, paquete express, j&t,, Paquete-Express")
+    )
+
+    expect(invalidCarriers).toEqual(["paquete express", "j&t", "Paquete-Express"])
+  })
+
+  it("reports no invalid tokens for a valid or blank list", () => {
+    const valid = buildUpsertBody(PROVIDER_FORMS.skydropx, null, skydropxForm("DHL, fedex"))
+    const blank = buildUpsertBody(PROVIDER_FORMS.skydropx, null, skydropxForm(" , "))
+
+    expect(valid.invalidCarriers).toEqual([])
+    expect(blank.invalidCarriers).toEqual([])
+  })
+
+  /**
+   * Spec A4: absent is the only shape byte-identical to a row that never had the
+   * key, so a blank field must omit it rather than send `[]`.
+   */
+  it("omits the key entirely when nothing survives canonicalisation", () => {
+    const { body } = buildUpsertBody(
+      PROVIDER_FORMS.skydropx,
+      null,
+      skydropxForm(" , , ")
+    )
+    const candidate = buildTestCandidate(PROVIDER_FORMS.skydropx, skydropxForm(""))
+
+    expect(body).not.toHaveProperty("allowedCarriers")
+    expect(candidate).not.toHaveProperty("allowedCarriers")
+  })
+
+  it("hydrates a stored array back into an editable display CSV that re-saves unchanged", () => {
+    const state = initialFormState(
+      PROVIDER_FORMS.skydropx,
+      masked({
+        provider: "skydropx",
+        configured: true,
+        mode: "sandbox",
+        is_enabled: true,
+        public_config: {
+          originZip: "01000",
+          allowedCarriers: ["dhl", "estafeta", "fedex"],
+        },
+      })
+    )
+
+    expect(state.values.allowedCarriers).toBe("dhl, estafeta, fedex")
+
+    // Round trip: what the panel displays must re-save to the same stored value,
+    // or every no-op save would churn the credential fingerprint.
+    const { body } = buildUpsertBody(
+      PROVIDER_FORMS.skydropx,
+      null,
+      skydropxForm(state.values.allowedCarriers)
+    )
+    expect(body.allowedCarriers).toEqual(["dhl", "estafeta", "fedex"])
+  })
+
+  it("shows an empty string, never undefined, when nothing is stored", () => {
+    // `undefined` would flip the panel's controlled `<Input value>` to
+    // uncontrolled on first render — a React warning and a field that silently
+    // stops tracking state.
+    const state = initialFormState(PROVIDER_FORMS.skydropx, null)
+
+    expect(state.values.allowedCarriers).toBe("")
+  })
+
+  /**
+   * Spec A6 semantics 1–4, plus 5–6 as CORRECTED by design §9.8 against the
+   * measurement. The original spec wording ("a bad token silently produces zero
+   * rates") described the opposite of C1 Q5: Skydropx applies partial tolerance.
+   */
+  describe("helper text", () => {
+    const help = (): string => field?.helpText ?? ""
+
+    it("states the four original semantics", () => {
+      expect(help()).toMatch(/cotización del checkout y a la compra de guías/i) // 1
+      expect(help()).toMatch(/no se compra la guía/i) // 2
+      expect(help()).not.toMatch(/no se ven afectadas/i)
+      expect(help()).toMatch(/caracteres no válidos[\s\S]*no se guarda/i)
+      expect(help()).toMatch(/minúsculas/i) // 3
+      expect(help()).toMatch(/sin espacios/i) // 3
+      expect(help()).toMatch(/vac[íi]o[\s\S]*todas las paqueterías/i) // 4
+    })
+
+    it("describes the measured silent drop — semantic 5", () => {
+      expect(help()).toMatch(/se ignora/i)
+      expect(help()).toMatch(/deja de aparecer/i)
+      expect(help()).toMatch(/silenciosa/i)
+    })
+
+    it("scopes the zero-rate outcome to every token being unrecognised — semantic 6", () => {
+      expect(help()).toMatch(/si todos los nombres de la lista son inválidos/i)
+      expect(help()).toMatch(/sin tarifas/i)
+    })
+
+    /**
+     * The NEGATIVE assertion §9.8 requires. Every positive assertion above is
+     * also satisfied by the r1 wording — "un nombre mal escrito … se queda sin
+     * tarifas" — which points the merchant at an outage that never arrives and
+     * away from the leak that does. Only this test rejects it.
+     */
+    it("does NOT claim that one bad name produces zero rates", () => {
+      const zeroRateSentences = help()
+        .split(/(?<=\.)\s+/)
+        .filter((sentence) => /sin tarifas|ninguna tarifa/i.test(sentence))
+
+      expect(zeroRateSentences).toHaveLength(1)
+      expect(zeroRateSentences[0]).toMatch(/todos/i)
+      expect(zeroRateSentences[0]).not.toMatch(/mal escrito/i)
+    })
+
+    /**
+     * R11 / spec A6: the copy MAY name carriers, but only as a labelled example
+     * — never as a set the operator could read as authoritative or exhaustive.
+     */
+    it("names carrier tokens only inside the example clause", () => {
+      const text = help()
+      const marker = text.indexOf("Ejemplo:")
+      expect(marker).toBeGreaterThan(-1)
+
+      const beforeExample = text.slice(0, marker).toLowerCase()
+      for (const token of ["dhl", "fedex", "estafeta"]) {
+        expect(beforeExample).not.toContain(token)
+      }
+      // ...and the example clause DOES name them, so the loop above is not
+      // passing merely because the copy names no carrier anywhere.
+      expect(text.slice(marker)).toContain("dhl")
+    })
+  })
+})

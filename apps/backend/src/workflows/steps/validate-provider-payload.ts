@@ -12,6 +12,11 @@ import { createStep, StepResponse } from "@medusajs/framework/workflows-sdk"
 import { MedusaError } from "@medusajs/framework/utils"
 import { z } from "zod"
 
+import {
+  ALLOWED_CARRIERS_FIELD,
+  findCarrierTokenViolations,
+  sortCarrierTokens,
+} from "../../lib/carrier-allowlist"
 import { PROVIDER_SETTINGS_MODULE } from "../../modules/provider-settings"
 import type ProviderSettingsModuleService from "../../modules/provider-settings/service"
 import type {
@@ -56,6 +61,10 @@ export const skydropxUpsertSchema = baseSchema
     originPhone: z.string().optional(),
     clientId: z.string().min(1).optional(),
     clientSecret: z.string().min(1).optional(),
+    // Checkout carrier allowlist (spec A2). Shape only — the token rules are
+    // enforced by the chained refine below, in ONE place, so the two HTTP body
+    // schemas can never diverge from it.
+    allowedCarriers: z.array(z.string()).optional(),
   })
   // SSRF write-path guard (design D1): a stored non-skydropx.com baseUrl would
   // exfiltrate clientId/clientSecret via the cold-checkout OAuth token POST, so
@@ -67,6 +76,29 @@ export const skydropxUpsertSchema = baseSchema
       path: ["baseUrl"],
       message:
         "Skydropx base URL must be an https skydropx.com host (SSRF allowlist).",
+    }
+  )
+  // Carrier token format (spec A2). Skydropx matching is exact-string,
+  // lowercase-only and untrimmed, and a malformed token is accepted with HTTP
+  // 201 + an empty rates array — a silent, fast checkout outage rather than an
+  // error. Every violation is reported at once (design D8) so one save
+  // diagnoses a bad paste instead of one save per problem.
+  //
+  // A NEW chained refine, never an edit to the one above: Zod composes chained
+  // refines, and folding the two would put both rules on the same physical
+  // lines and guarantee a conflict with any future refine (design §7.1 rule 3).
+  .refine(
+    (data) =>
+      data.allowedCarriers === undefined ||
+      findCarrierTokenViolations(data.allowedCarriers).length === 0,
+    {
+      path: [ALLOWED_CARRIERS_FIELD],
+      error: (issue) =>
+        findCarrierTokenViolations(
+          (issue.input as { allowedCarriers?: string[] }).allowedCarriers ?? []
+        )
+          .map((violation) => violation.message)
+          .join(" "),
     }
   )
 
@@ -110,8 +142,33 @@ export const PROVIDER_PUBLIC_FIELDS: Record<string, readonly string[]> = {
     "originEmail",
     "originCompany",
     "originPhone",
+    "allowedCarriers",
   ],
   mercadopago: ["publicKey"],
+}
+
+/**
+ * Per-provider, per-field normalisation applied by the `public_config`
+ * projection below (design D6 / m-6). Declarative rather than an inline
+ * `if (field === …)`, so the generic loop stays generic and the next provider
+ * needing a transform has an obvious place to put it. The domain rules
+ * themselves live in `lib/carrier-allowlist.ts` with every other carrier rule.
+ *
+ * A transform returning `undefined` DROPS the key — the same "coerced to
+ * nothing means absent" posture the seed's `coerce` hook uses. `[]` must never
+ * be written: absent is the only shape byte-identical to a row that never had
+ * the key, which is what makes "no migration" true rather than merely claimed.
+ */
+const PROVIDER_PUBLIC_TRANSFORMS: Record<
+  string,
+  Record<string, (value: unknown) => unknown>
+> = {
+  skydropx: {
+    [ALLOWED_CARRIERS_FIELD]: (value) => {
+      const sorted = sortCarrierTokens(value as string[])
+      return sorted.length > 0 ? sorted : undefined
+    },
+  },
 }
 
 export interface ExistingSettingSnapshot {
@@ -186,9 +243,16 @@ export function validateProviderPayload(
   }
 
   const publicConfig: Record<string, unknown> = {}
+  const transforms = PROVIDER_PUBLIC_TRANSFORMS[provider]
   for (const field of PROVIDER_PUBLIC_FIELDS[provider]) {
-    if (data[field] !== undefined) {
-      publicConfig[field] = data[field]
+    const raw = data[field]
+    if (raw === undefined) {
+      continue
+    }
+    const transform = transforms?.[field]
+    const value = transform ? transform(raw) : raw
+    if (value !== undefined) {
+      publicConfig[field] = value
     }
   }
 

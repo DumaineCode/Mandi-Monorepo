@@ -43,6 +43,13 @@ export interface SkydropxCredentials {
   originEmail?: string
   originCompany?: string
   originPhone?: string
+  /**
+   * Checkout carrier allowlist: canonical, lowercase, sorted, de-duplicated.
+   * Absent means no restriction. Stored and typed here in the storage slice so
+   * the slice that threads it into the quotation body is a purely behavioural
+   * diff, and this one stays a pure-storage revert. Nothing reads it yet.
+   */
+  allowedCarriers?: string[]
 }
 
 /**

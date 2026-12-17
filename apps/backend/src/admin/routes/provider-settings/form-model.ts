@@ -14,7 +14,12 @@
  */
 
 export type ProviderMode = "sandbox" | "production"
-export type FieldType = "text" | "password" | "boolean"
+/**
+ * `"list"` renders as a plain text input (the panel branches only on
+ * `"boolean"` and on `"password"`) but stores and transmits a canonical
+ * `string[]`. Adding it needs no `.tsx` change (design D7).
+ */
+export type FieldType = "text" | "password" | "boolean" | "list"
 
 export interface FieldDef {
   name: string
@@ -23,6 +28,58 @@ export interface FieldDef {
   secret: boolean
   optional?: boolean
   placeholder?: string
+  /** Operator-facing explanation rendered under the input by the panel. */
+  helpText?: string
+}
+
+/**
+ * The ADMIN-BUNDLE copy of the carrier canonicalisation rule (design D2 / §0.1).
+ *
+ * `apps/backend/tsconfig.json` excludes `src/admin`, which Vite builds as a
+ * separate bundle, so `src/lib/carrier-allowlist.ts` is not importable from
+ * here. Spec A3's "canonicalise once" is therefore satisfiable once PER BUNDLE,
+ * not once globally (§9.3). The two copies are pinned against each other by
+ * `__tests__/carrier-allowlist-contract.unit.spec.ts`, which is what makes the
+ * duplication safe — and collapsible later, once a build proves the import.
+ *
+ * Keep byte-compatible with `canonicalizeCarrierTokens` + `parseCarrierCsv`:
+ * split → trim → lowercase → drop anything off-charset → de-duplicate → sort.
+ * Dropping a malformed token rather than repairing it is deliberate: the
+ * read-time guard (D11) detects the resulting length mismatch and falls open.
+ */
+const CARRIER_TOKEN_PATTERN = /^[a-z0-9_]+$/
+
+/**
+ * Admin-bundle copy of `findUnparseableCarrierCsv`: the tokens
+ * `canonicalizeCarrierInput` would drop, trimmed but otherwise as typed, so the
+ * panel can refuse the save and name them instead of saving a narrower list.
+ */
+export function findInvalidCarrierInput(raw: string): string[] {
+  return raw
+    .split(",")
+    .map((token) => token.trim())
+    .filter(
+      (token) =>
+        token.length > 0 && !CARRIER_TOKEN_PATTERN.test(token.toLowerCase())
+    )
+}
+
+export function canonicalizeCarrierInput(raw: string): string[] {
+  const unique = new Set<string>()
+  for (const token of raw.split(",")) {
+    const canonical = token.trim().toLowerCase()
+    if (CARRIER_TOKEN_PATTERN.test(canonical)) {
+      unique.add(canonical)
+    }
+  }
+  return [...unique].sort()
+}
+
+/** Renders a stored list back into the editable CSV the operator typed. */
+function formatCarrierList(value: unknown): string {
+  return Array.isArray(value)
+    ? value.filter((entry) => typeof entry === "string").join(", ")
+    : ""
 }
 
 export interface ProviderFormDef {
@@ -151,6 +208,37 @@ export const PROVIDER_FORMS: Record<string, ProviderFormDef> = {
         type: "password",
         secret: true,
       },
+      // APPENDED AT THE TAIL ON PURPOSE (design D14). The cost is real and
+      // accepted: the store's most-edited shipping setting renders below two
+      // credentials an operator touches once a year, and a public field lands
+      // after two secret ones. Inserting mid-list would collide with change
+      // `checkout-shipping-quote-reliability`'s `originColonia`, and a merge
+      // conflict in a form definition is resolved by a human guessing at
+      // intent — a worse-ordered field is cheaper than a mis-merged one.
+      // Reordering is a zero-risk follow-up once that change lands.
+      {
+        name: "allowedCarriers",
+        label: "Paqueterías permitidas (opcional)",
+        type: "list",
+        secret: false,
+        // Load-bearing, not cosmetic: the panel computes
+        // `required = field.secret ? … : !field.optional`, so omitting this
+        // renders a required `*` on a field whose entire semantic is "empty
+        // means all carriers" (spec A4 / design D13).
+        optional: true,
+        helpText:
+          "Lista separada por comas. Si se deja vacío, se cotizan todas las " +
+          "paqueterías disponibles. La restricción aplica a la cotización del " +
+          "checkout y a la compra de guías: si ninguna paquetería permitida " +
+          "cubre el destino, no se compra la guía. Se guarda en minúsculas, sin " +
+          "espacios y ordenada alfabéticamente. Si un nombre tiene caracteres " +
+          "no válidos (espacios internos, guiones, símbolos), no se guarda nada " +
+          "y se muestra un error. Un nombre bien formado pero desconocido no " +
+          "genera ningún error: esa paquetería simplemente se ignora y deja " +
+          "de aparecer en el checkout de forma silenciosa. Si todos los " +
+          "nombres de la lista son inválidos, el checkout se queda sin " +
+          "tarifas de paquetería. Ejemplo: dhl, fedex, estafeta.",
+      },
     ],
   },
   mercadopago: {
@@ -196,6 +284,10 @@ export function initialFormState(
   for (const field of def.fields) {
     if (field.type === "boolean") {
       booleans[field.name] = Boolean(publicConfig[field.name])
+      continue
+    }
+    if (field.type === "list") {
+      values[field.name] = formatCarrierList(publicConfig[field.name])
       continue
     }
     // Secrets are NEVER hydrated into editable inputs — only saved masks are
@@ -258,6 +350,8 @@ export interface UpsertBuild {
   body: Record<string, unknown>
   /** Required secret fields left empty — surfaced inline before/after the API round-trip. */
   missingSecrets: string[]
+  /** List-field tokens that cannot be parsed; the panel refuses to save while any remain. */
+  invalidCarriers: string[]
 }
 
 /** Build the POST body, omitting untouched secrets so same-mode saves keep them. */
@@ -270,10 +364,23 @@ export function buildUpsertBody(
     mode: form.mode,
     is_enabled: form.isEnabled,
   }
+  const invalidCarriers: string[] = []
 
   for (const field of def.fields) {
     if (field.type === "boolean") {
       body[field.name] = Boolean(form.booleans[field.name])
+      continue
+    }
+    if (field.type === "list") {
+      const raw = asString(form.values[field.name])
+      invalidCarriers.push(...findInvalidCarrierInput(raw))
+      const tokens = canonicalizeCarrierInput(raw)
+      // Omit rather than send `[]`: absent is the only shape byte-identical to
+      // a row that never had the key, which is what makes "empty means all
+      // carriers" true of a saved row and not just of a fresh one (spec A4).
+      if (tokens.length > 0) {
+        body[field.name] = tokens
+      }
       continue
     }
     const value = asString(form.values[field.name]).trim()
@@ -287,7 +394,7 @@ export function buildUpsertBody(
     .filter((f) => f.required && asString(form.values[f.name]).trim().length === 0)
     .map((f) => f.name)
 
-  return { body, missingSecrets }
+  return { body, missingSecrets, invalidCarriers }
 }
 
 /**
@@ -305,6 +412,13 @@ export function buildTestCandidate(
     if (field.type === "boolean") {
       if (form.booleans[field.name]) {
         candidate[field.name] = true
+      }
+      continue
+    }
+    if (field.type === "list") {
+      const tokens = canonicalizeCarrierInput(asString(form.values[field.name]))
+      if (tokens.length > 0) {
+        candidate[field.name] = tokens
       }
       continue
     }
