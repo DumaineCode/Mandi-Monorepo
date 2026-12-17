@@ -63,9 +63,20 @@ export async function buyLabelForPlacedOrder(
   const plan = planAutoLabel(order)
   if (plan.action === "skip") {
     if (WARN_REASONS.has(plan.reason)) {
+      const itemsSeen =
+        plan.reason === "no-items"
+          ? ` Items: ${
+              (order.items ?? [])
+                .map(
+                  (item: any) =>
+                    `${item?.id} requires_shipping=${item?.requires_shipping} quantity=${Number(item?.quantity)}`
+                )
+                .join("; ") || "none"
+            }.`
+          : ""
       logger.warn(
         `[skydropx-auto-label] order #${order.display_id} uses Skydropx but no label ` +
-          `was bought (${plan.reason}). Create the fulfillment from the admin.`
+          `was bought (${plan.reason}).${itemsSeen} Create the fulfillment from the admin.`
       )
     }
     return { status: "skipped", reason: plan.reason }

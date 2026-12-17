@@ -11,9 +11,10 @@ import { categoryForOption, type ShippingCategory } from "./service-category"
 export const AUTO_LABEL_FIELDS = [
   "id",
   "display_id",
-  "items.id",
-  "items.quantity",
-  "items.requires_shipping",
+  // `items.*`, as Medusa's own createOrderFulfillmentWorkflow queries it: an
+  // order item's quantity and its line item's columns live in two tables, and
+  // the order module only merges both reliably for the wildcard.
+  "items.*",
   "fulfillments.id",
   "shipping_methods.data",
   "payment_collections.payments.captured_at",

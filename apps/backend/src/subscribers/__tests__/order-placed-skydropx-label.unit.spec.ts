@@ -71,6 +71,30 @@ describe("buyLabelForPlacedOrder", () => {
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("#12"))
   })
 
+  it("queries every order item column, as Medusa's own fulfillment workflow does", async () => {
+    const { container, query } = makeContainer(paidOrder)
+
+    await buyLabelForPlacedOrder(container as any, "order_1", jest.fn().mockResolvedValue({}))
+
+    expect(query.graph).toHaveBeenCalledWith(
+      expect.objectContaining({ fields: expect.arrayContaining(["items.*"]) })
+    )
+  })
+
+  it("names each item's shipping flag and quantity when nothing is left to ship", async () => {
+    const { container, logger } = makeContainer({
+      ...paidOrder,
+      items: [{ id: "li_1", quantity: 2, requires_shipping: false }],
+    })
+
+    const result = await buyLabelForPlacedOrder(container as any, "order_1", jest.fn())
+
+    expect(result).toEqual({ status: "skipped", reason: "no-items" })
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining("li_1 requires_shipping=false quantity=2")
+    )
+  })
+
   it("reports a missing order without throwing", async () => {
     const { container } = makeContainer(null)
 
