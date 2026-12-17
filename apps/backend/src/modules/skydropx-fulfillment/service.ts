@@ -974,6 +974,9 @@ export default class SkydropxFulfillmentProviderService extends AbstractFulfillm
         Date.now() + LABEL_QUOTE_BUDGET_MS,
         fulfillmentDeadline
       )
+      // The label quotation honours the same allowlist as checkout: buying from
+      // an excluded carrier is the exact operational cost the allowlist removes.
+      const allowed = activeAllowlist(config)
       const rates = await this.fetchUsableRates_(
         () =>
           client.quoteAndPoll_(
@@ -982,11 +985,13 @@ export default class SkydropxFulfillmentProviderService extends AbstractFulfillm
                 address_from: addressFrom,
                 address_to: addressTo,
                 parcels: [parcel],
+                ...(allowed ? { requested_carriers: allowed } : {}),
               },
             },
             quoteDeadline
           ),
-        "admin"
+        "admin",
+        allowed
       )
       const rate = selectCheapestRate(rates)
 
@@ -1052,27 +1057,6 @@ export default class SkydropxFulfillmentProviderService extends AbstractFulfillm
             `quoted=${quotedAmount} label=${labelAmount} delta=${(
               labelAmount - quotedAmount
             ).toFixed(2)} MXN (carrier=${rate.provider_name})`
-        )
-      }
-
-      // C5 divergence trace, APPENDED after the block above rather than folded
-      // into it (D5 / §9.2). The label path is deliberately unrestricted (D2),
-      // so it can buy from a carrier that offers no free pickup — the exact
-      // operational cost this feature exists to remove. That must be visible per
-      // order.
-      //
-      // Deliberately OUTSIDE the `Number.isFinite(quotedAmount)` gate above: an
-      // order with no finite quoted amount is precisely where this divergence
-      // would otherwise go unrecorded. Visibility only — it never blocks, fails
-      // or alters the purchase, so a `provider_name` casing drift costs a
-      // spurious log line and nothing more (F8).
-      const purchasedUnder = activeAllowlist(config)
-      if (purchasedUnder && !purchasedUnder.includes(rate.provider_name)) {
-        this.logger_.warn(
-          `Skydropx label for order #${order?.display_id} was purchased from ` +
-            `${rate.provider_name}, which is outside the configured carrier ` +
-            `allowlist (${purchasedUnder.join(", ")}). The label path is ` +
-            "unrestricted by design; the checkout quotation is not."
         )
       }
 
@@ -1529,10 +1513,10 @@ export default class SkydropxFulfillmentProviderService extends AbstractFulfillm
     audience: RateAudience,
     /**
      * The allowlist ACTUALLY sent on this quotation, not the one merely stored
-     * (spec C4 as amended in r2). Optional and passed only by the checkout call
-     * site, so the label path — which by spec C2 sends no `requested_carriers` —
-     * is STRUCTURALLY incapable of emitting the annotation below, rather than
-     * merely expected not to (D4).
+     * (spec C4 as amended in r2). Both the checkout and the label call sites
+     * pass it. Rates from carriers outside it are dropped here too, so neither
+     * path can price or buy an excluded carrier even if Skydropx ignores
+     * `requested_carriers` (not proven end to end; see tasks TC11.3).
      */
     appliedAllowlist?: string[]
   ): Promise<SkydropxRate[]> {
@@ -1557,7 +1541,12 @@ export default class SkydropxFulfillmentProviderService extends AbstractFulfillm
       )
     }
 
-    const usable = rates.filter(isUsableRate)
+    const allowedSet = appliedAllowlist?.length ? new Set(appliedAllowlist) : undefined
+    const usable = rates.filter(
+      (rate) =>
+        isUsableRate(rate) &&
+        (!allowedSet || allowedSet.has(String(rate.provider_name).toLowerCase()))
+    )
     if (!usable.length) {
       // C4 diagnostic. Without it a misconfigured allowlist and a genuinely
       // unserviceable destination are indistinguishable — and the

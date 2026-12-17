@@ -1935,9 +1935,9 @@ describe("SkydropxFulfillmentProviderService (PRO)", () => {
         })
       })
 
-      // --- TC3 · spec C2: the label body stays byte-identical ----------------
+      // --- TC3 · spec C2: the label quotation honours the allowlist too -----
 
-      it("carries the list on the checkout quotation and never on the label quotation, in one run", async () => {
+      it("carries the list on both the checkout and the label quotation, in one run", async () => {
         labelHappyPath()
         const { service } = makeService({ allowedCarriers: CANONICAL })
 
@@ -1949,14 +1949,22 @@ describe("SkydropxFulfillmentProviderService (PRO)", () => {
         // quotations must fail loudly instead of silently re-pointing index 1.
         expect(quotations).toHaveLength(2)
         expect(quotations[0].quotation.requested_carriers).toEqual(CANONICAL)
-        expect(Object.keys(quotations[1].quotation)).toEqual(QUOTATION_KEYS)
-        expect(quotations[1].quotation).not.toHaveProperty("requested_carriers")
+        expect(quotations[1].quotation.requested_carriers).toEqual(CANONICAL)
         expect(Object.keys(bodyOf("/shipments").shipment)).toEqual([
           "rate_id",
           "address_from",
           "address_to",
           "packages",
         ])
+      })
+
+      it("emits the pre-change three-key label quotation when no allowlist is stored", async () => {
+        labelHappyPath()
+        const { service } = makeService()
+
+        await buyLabel(service)
+
+        expect(Object.keys(bodyOf("/quotations").quotation)).toEqual(QUOTATION_KEYS)
       })
 
       // --- TC4 · spec C3: restriction changes the input set only -------------
@@ -2010,58 +2018,63 @@ describe("SkydropxFulfillmentProviderService (PRO)", () => {
         expect(logger.warn).not.toHaveBeenCalled()
       })
 
-      /**
-       * The test that catches an implementation keying on the CONFIGURED list
-       * instead of the APPLIED one. Spec C2 says the label quotation carries no
-       * `requested_carriers`, so annotating a zero-rate label failure would blame
-       * a restriction that was never applied and send the operator to edit a
-       * field that had nothing to do with the failure (D4).
-       */
-      it("never annotates a zero-rate label quotation, even with a configured allowlist", async () => {
+      it("annotates a restricted zero-rate label quotation with the applied tokens", async () => {
         quoteOnly([])
         const { service, logger } = makeService({ allowedCarriers: CANONICAL })
 
         const error = await rejectionOf(buyLabel(service))
 
         expect(error.type).toBe(MedusaError.Types.UNEXPECTED_STATE)
-        expect(logger.warn).not.toHaveBeenCalled()
+        expect(warnings(logger)).toContain("dhl, estafeta, fedex")
       })
 
-      // --- TC6 · spec C5: the label-divergence trace -------------------------
+      // --- TC6 · spec C5: never buy or price outside the allowlist -----------
 
-      it("logs a divergence trace when a label is bought outside the allowlist, and still completes the purchase", async () => {
-        labelHappyPath(outOfListRates)
-        const { service, logger } = makeService({ allowedCarriers: CANONICAL })
+      /** Skydropx ignoring `requested_carriers`: the cheapest rate is excluded. */
+      const mixedRates = [...outOfListRates.map((r) => ({ ...r, total: "90" })), ...quoteRates]
+
+      it("buys the cheapest in-allowlist label even when Skydropx returns a cheaper excluded carrier", async () => {
+        labelHappyPath(mixedRates)
+        const { service } = makeService({ allowedCarriers: CANONICAL })
 
         const result = await buyLabel(service)
 
-        // Visibility only — a provider_name casing drift must produce a spurious
-        // log, never a blocked purchase (F8).
         expect(result.data).toMatchObject({ shipment_id: "shp_1" })
-        const warned = warnings(logger)
-        expect(warned).toContain("ampm")
-        expect(warned).toContain("42")
-        expect(warned).toContain("dhl")
+        expect(bodyOf("/shipments").shipment.rate_id).toBe("rate_cheap")
       })
 
-      it("emits the divergence entry even when the stored shipping amount is not numeric", async () => {
+      it("prices checkout from the cheapest in-allowlist rate even when Skydropx returns a cheaper excluded carrier", async () => {
+        quoteOnly(mixedRates)
+        const { service } = makeService({ allowedCarriers: CANONICAL })
+
+        const price = await checkout(service)
+
+        expect(price.calculated_amount).toBe(140)
+      })
+
+      it("refuses to buy a label when every usable rate is outside the allowlist", async () => {
         labelHappyPath(outOfListRates)
-        const { service, logger } = makeService({ allowedCarriers: CANONICAL })
+        const { service } = makeService({ allowedCarriers: CANONICAL })
 
-        await buyLabel(service, { ...order, shipping_methods: [{ amount: "n/a" }] })
+        const error = await rejectionOf(buyLabel(service))
 
-        // An order with no finite quoted amount is exactly the case where the
-        // divergence would otherwise be invisible, so the new entry must NOT
-        // inherit the existing Number.isFinite gate.
-        expect(warnings(logger)).toContain("ampm")
-        // ...and that gate itself stays byte-identical: removing it would make
-        // the pre-change delta log print `quoted=NaN … delta=NaN MXN` (D5).
-        expect(logger.info).not.toHaveBeenCalledWith(
-          expect.stringContaining("quote-vs-label")
+        expect(error.type).toBe(MedusaError.Types.UNEXPECTED_STATE)
+        expect(error.message).toBe(
+          "Skydropx returned no usable rates for this shipment."
         )
+        expect(bodiesOf("/shipments")).toHaveLength(0)
       })
 
-      it("emits no divergence entry for an in-allowlist purchase and keeps the delta log byte-identical", async () => {
+      it("matches the allowlist case-insensitively against provider_name", async () => {
+        labelHappyPath([{ ...quoteRates[1], provider_name: "DHL" }])
+        const { service } = makeService({ allowedCarriers: CANONICAL })
+
+        await buyLabel(service)
+
+        expect(bodyOf("/shipments").shipment.rate_id).toBe("rate_dear")
+      })
+
+      it("logs no warning for an in-allowlist purchase and keeps the delta log byte-identical", async () => {
         labelHappyPath()
         const { service, logger } = makeService({ allowedCarriers: CANONICAL })
 
@@ -2074,12 +2087,13 @@ describe("SkydropxFulfillmentProviderService (PRO)", () => {
         )
       })
 
-      it("emits nothing new when no allowlist is configured at all", async () => {
+      it("buys from any carrier when no allowlist is configured at all", async () => {
         labelHappyPath(outOfListRates)
         const { service, logger } = makeService()
 
         await buyLabel(service)
 
+        expect(bodyOf("/shipments").shipment.rate_id).toBe("rate_out")
         expect(logger.warn).not.toHaveBeenCalled()
       })
 
