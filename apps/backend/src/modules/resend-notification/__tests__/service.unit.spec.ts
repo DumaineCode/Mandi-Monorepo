@@ -2,6 +2,8 @@ import ResendNotificationProviderService, { RESEND_API_URL } from "../service"
 import {
   ORDER_PLACED_ADMIN_TEMPLATE,
   ORDER_PLACED_CUSTOMER_TEMPLATE,
+  SHIPMENT_LABEL_ADMIN_TEMPLATE,
+  SHIPMENT_SENT_CUSTOMER_TEMPLATE,
   OrderEmailData,
   renderTemplate,
 } from "../templates"
@@ -54,6 +56,59 @@ describe("renderTemplate", () => {
 
   it("rejects an unknown template", () => {
     expect(() => renderTemplate("nope", order as any)).toThrow('Unknown email template "nope"')
+  })
+})
+
+describe("shipment templates", () => {
+  const label = {
+    display_id: 42,
+    email: "cliente@example.com",
+    tracking_number: "TRK1",
+    label_url: "https://labels.example/1.pdf",
+    carrier: "dhl",
+  }
+
+  it("renders the owner label email with the PDF link and tracking number", () => {
+    const { subject, html } = renderTemplate(SHIPMENT_LABEL_ADMIN_TEMPLATE, label)
+
+    expect(subject).toBe("Guía lista: pedido #42")
+    expect(html).toContain('href="https://labels.example/1.pdf"')
+    expect(html).toContain("TRK1")
+    expect(html).toContain("DHL")
+  })
+
+  it("tells the owner when the label PDF is still pending", () => {
+    const { subject, html } = renderTemplate(SHIPMENT_LABEL_ADMIN_TEMPLATE, {
+      ...label,
+      label_url: null,
+    })
+
+    expect(subject).toBe("Guía pendiente: pedido #42")
+    expect(html).toContain("Skydropx")
+    expect(html).not.toContain("href=\"null\"")
+  })
+
+  it("renders the customer shipped email with the tracking number", () => {
+    const { subject, html } = renderTemplate(SHIPMENT_SENT_CUSTOMER_TEMPLATE, {
+      display_id: 42,
+      first_name: "Ana <b>",
+      tracking_number: "TRK1",
+      carrier: "dhl",
+    })
+
+    expect(subject).toBe("Tu pedido #42 fue enviado")
+    expect(html).toContain("TRK1")
+    expect(html).toContain("DHL")
+    expect(html).toContain("Ana &lt;b&gt;")
+  })
+
+  it("only links http(s) label URLs", () => {
+    const { html } = renderTemplate(SHIPMENT_LABEL_ADMIN_TEMPLATE, {
+      ...label,
+      label_url: "javascript:alert(1)",
+    })
+
+    expect(html).not.toContain("javascript:")
   })
 })
 

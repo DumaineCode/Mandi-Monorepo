@@ -85,6 +85,9 @@ export interface SkydropxResolvedConfig {
    * restart (spec A7).
    */
   allowedCarriers?: string[]
+  /** Standard / Express `carrier:service_code` tokens (lib/service-category). */
+  standardServiceCodes?: string[]
+  expressServiceCodes?: string[]
 }
 
 /**

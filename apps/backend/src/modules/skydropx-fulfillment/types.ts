@@ -50,6 +50,10 @@ export interface SkydropxCredentials {
    * diff, and this one stays a pure-storage revert. Nothing reads it yet.
    */
   allowedCarriers?: string[]
+  /** `carrier:service_code` tokens priced as Standard (see lib/service-category). */
+  standardServiceCodes?: string[]
+  /** `carrier:service_code` tokens priced as Express (see lib/service-category). */
+  expressServiceCodes?: string[]
 }
 
 /**

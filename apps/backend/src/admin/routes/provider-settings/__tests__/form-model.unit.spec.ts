@@ -565,3 +565,59 @@ describe("skydropx carrier allowlist field (slice C)", () => {
     })
   })
 })
+
+describe("skydropx shipping category fields", () => {
+  const form = (standard: string, express: string): ProviderFormState => ({
+    mode: "sandbox",
+    isEnabled: true,
+    values: {
+      originZip: "01000",
+      originEmail: "ops@mandi.mx",
+      clientId: "cid_abc",
+      clientSecret: "csecret_abcdefgh",
+      allowedCarriers: "",
+      standardServiceCodes: standard,
+      expressServiceCodes: express,
+    },
+    booleans: { taxInclusive: false },
+  })
+
+  it.each(["standardServiceCodes", "expressServiceCodes"])(
+    "declares %s as an optional, public list field",
+    (name) => {
+      const field = PROVIDER_FORMS.skydropx.fields.find((f) => f.name === name)
+      expect(field?.type).toBe("list")
+      expect(field?.secret).toBe(false)
+      expect(field?.optional).toBe(true)
+    }
+  )
+
+  it("canonicalises carrier:service_code tokens on save", () => {
+    const { body, invalidCarriers } = buildUpsertBody(
+      PROVIDER_FORMS.skydropx,
+      null,
+      form("DHL:Standard", " FedEx:Standard_Overnight , dhl:express")
+    )
+
+    expect(body.standardServiceCodes).toEqual(["dhl:standard"])
+    expect(body.expressServiceCodes).toEqual(["dhl:express", "fedex:standard_overnight"])
+    expect(invalidCarriers).toEqual([])
+  })
+
+  it("reports tokens without a carrier:service_code shape instead of dropping them", () => {
+    const { invalidCarriers } = buildUpsertBody(
+      PROVIDER_FORMS.skydropx,
+      null,
+      form("dhl", "dhl express, fedex:standard_overnight")
+    )
+
+    expect(invalidCarriers).toEqual(["dhl", "dhl express"])
+  })
+
+  it("omits both keys when left blank", () => {
+    const { body } = buildUpsertBody(PROVIDER_FORMS.skydropx, null, form("", " , "))
+
+    expect(body).not.toHaveProperty("standardServiceCodes")
+    expect(body).not.toHaveProperty("expressServiceCodes")
+  })
+})

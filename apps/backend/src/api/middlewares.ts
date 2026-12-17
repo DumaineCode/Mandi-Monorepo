@@ -56,6 +56,8 @@ export const UpsertProviderSettingsBody = z.object({
   // of a rule is exactly how the two schemas diverge. Enforcement lives once,
   // in `skydropxUpsertSchema`, beside the projection that writes the row.
   allowedCarriers: z.array(z.string()).optional(),
+  standardServiceCodes: z.array(z.string()).optional(),
+  expressServiceCodes: z.array(z.string()).optional(),
   // mercadopago
   accessToken: z.string().optional(),
   webhookSecret: z.string().optional(),
@@ -104,6 +106,8 @@ export const TestProviderConnectionBody = z
     // diverge in what they accept, and `.strip()` would silently drop the field
     // if it were listed in only one of them.
     allowedCarriers: z.array(z.string()).optional(),
+    standardServiceCodes: z.array(z.string()).optional(),
+    expressServiceCodes: z.array(z.string()).optional(),
     // mercadopago
     accessToken: z.string().optional(),
     webhookSecret: z.string().optional(),

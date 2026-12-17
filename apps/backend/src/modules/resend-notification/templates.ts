@@ -9,6 +9,24 @@
 
 export const ORDER_PLACED_CUSTOMER_TEMPLATE = "order-placed-customer"
 export const ORDER_PLACED_ADMIN_TEMPLATE = "order-placed-admin"
+export const SHIPMENT_LABEL_ADMIN_TEMPLATE = "shipment-label-admin"
+export const SHIPMENT_SENT_CUSTOMER_TEMPLATE = "shipment-sent-customer"
+
+export type ShipmentLabelEmailData = {
+  display_id: number | string
+  email?: string | null
+  tracking_number?: string | null
+  /** Null while Skydropx is still generating the PDF. */
+  label_url?: string | null
+  carrier?: string | null
+}
+
+export type ShipmentSentEmailData = {
+  display_id: number | string
+  first_name?: string | null
+  tracking_number: string
+  carrier?: string | null
+}
 
 export type OrderEmailItem = {
   title: string
@@ -184,6 +202,78 @@ export function renderOrderPlacedAdmin(order: OrderEmailData): RenderedEmail {
   }
 }
 
+function simpleLayout(heading: string, body: string): string {
+  return `<!DOCTYPE html>
+<html lang="es">
+<body style="margin:0;padding:24px;background:#f9fafb;font-family:Arial,Helvetica,sans-serif;color:#111827">
+<div style="max-width:560px;margin:0 auto;background:#ffffff;padding:24px;border-radius:8px">
+<h1 style="margin:0 0 4px;font-size:22px">MANDI</h1>
+<h2 style="margin:16px 0 8px;font-size:18px">${heading}</h2>
+${body}
+</div>
+</body>
+</html>`
+}
+
+const carrierLabel = (carrier?: string | null): string =>
+  carrier ? escapeHtml(carrier.toUpperCase()) : ""
+
+/** Only http(s) URLs become links; anything else is never rendered as a href. */
+const safeHttpUrl = (url?: string | null): string | null =>
+  typeof url === "string" && /^https?:\/\//i.test(url) ? url : null
+
+const trackingLine = (tracking?: string | null, carrier?: string | null): string =>
+  tracking
+    ? `<p style="margin:0 0 8px">Número de rastreo: <strong>${escapeHtml(tracking)}</strong>${
+        carrier ? ` (${carrierLabel(carrier)})` : ""
+      }</p>`
+    : ""
+
+export function renderShipmentLabelAdmin(data: ShipmentLabelEmailData): RenderedEmail {
+  const id = escapeHtml(data.display_id)
+  const url = safeHttpUrl(data.label_url)
+  const customer = data.email
+    ? `<p style="margin:0 0 8px">Cliente: <a href="mailto:${escapeHtml(data.email)}">${escapeHtml(data.email)}</a></p>`
+    : ""
+
+  if (!url) {
+    return {
+      subject: `Guía pendiente: pedido #${data.display_id}`,
+      html: simpleLayout(
+        `Guía pendiente: pedido #${id}`,
+        `<p style="margin:0 0 16px;line-height:1.5">Se compró el envío en Skydropx, pero el PDF de la guía todavía se está generando. Descárgalo desde el panel de Skydropx.</p>
+${trackingLine(data.tracking_number, data.carrier)}${customer}`
+      ),
+    }
+  }
+
+  return {
+    subject: `Guía lista: pedido #${data.display_id}`,
+    html: simpleLayout(
+      `Guía lista: pedido #${id}`,
+      `<p style="margin:0 0 16px;line-height:1.5">La guía de envío ya está lista para imprimir.</p>
+<p style="margin:0 0 16px"><a href="${escapeHtml(url)}" style="display:inline-block;padding:10px 16px;background:#111827;color:#ffffff;text-decoration:none;border-radius:6px">Descargar guía (PDF)</a></p>
+${trackingLine(data.tracking_number, data.carrier)}${customer}`
+    ),
+  }
+}
+
+export function renderShipmentSentCustomer(data: ShipmentSentEmailData): RenderedEmail {
+  const id = escapeHtml(data.display_id)
+  const greeting = data.first_name ? `Hola ${escapeHtml(data.first_name)}, tu` : "Tu"
+
+  return {
+    subject: `Tu pedido #${data.display_id} fue enviado`,
+    html: simpleLayout(
+      `Tu pedido #${id} va en camino`,
+      `<p style="margin:0 0 16px;line-height:1.5">${greeting} pedido ya fue enviado${
+        data.carrier ? ` por ${carrierLabel(data.carrier)}` : ""
+      }. Con este número puedes seguirlo en el sitio de la paquetería.</p>
+${trackingLine(data.tracking_number, data.carrier)}`
+    ),
+  }
+}
+
 export function renderTemplate(
   template: string,
   data: Record<string, unknown> | null | undefined
@@ -195,6 +285,10 @@ export function renderTemplate(
       return renderOrderPlacedCustomer(order)
     case ORDER_PLACED_ADMIN_TEMPLATE:
       return renderOrderPlacedAdmin(order)
+    case SHIPMENT_LABEL_ADMIN_TEMPLATE:
+      return renderShipmentLabelAdmin(data as unknown as ShipmentLabelEmailData)
+    case SHIPMENT_SENT_CUSTOMER_TEMPLATE:
+      return renderShipmentSentCustomer(data as unknown as ShipmentSentEmailData)
     default:
       throw new Error(`Unknown email template "${template}"`)
   }

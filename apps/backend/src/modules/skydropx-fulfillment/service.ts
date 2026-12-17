@@ -21,6 +21,14 @@ import {
 import { activeAllowlist as canonicalAllowlist } from "../../lib/carrier-allowlist"
 import { SKYDROPX_IDENTIFIER } from "../../lib/constants"
 import {
+  activeServiceList,
+  categoryForOption,
+  keepRateForCategory,
+  SKYDROPX_EXPRESS_OPTION_ID,
+  SKYDROPX_STANDARD_OPTION_ID,
+  type ShippingCategory,
+} from "../../lib/service-category"
+import {
   credentialFingerprint,
   CREDENTIAL_RESOLUTION_TIMEOUT_MS,
   makeDbCredentialSource,
@@ -85,8 +93,6 @@ type ResolvedOrigin = {
   notFound: boolean
 }
 
-/** The single fulfillment option this provider exposes (SD-1). */
-const OPTION_ID = "skydropx-standard"
 
 /**
  * Never returns an empty string.
@@ -713,6 +719,48 @@ const toParcelItems = (
     height: item.variant?.height as number | null | undefined,
   }))
 
+/**
+ * The category of a Skydropx option id, checked before any API call:
+ * INVALID_DATA for an unknown id, and for Express while no Express service codes
+ * are configured (it has nothing to quote, so it must not spend a quote cycle).
+ */
+const requireCategory = (
+  optionId: unknown,
+  config: SkydropxCredentials
+): ShippingCategory => {
+  const category = categoryForOption(optionId)
+  if (!category) {
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      "Unknown Skydropx shipping option."
+    )
+  }
+  if (category === "express" && !activeServiceList(config.expressServiceCodes)) {
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      "Express shipping is not configured."
+    )
+  }
+  return category
+}
+
+/** Rate predicate for the paid category, from the configured service-code lists. */
+const categoryFilter = (
+  category: ShippingCategory,
+  config: SkydropxCredentials
+): CategoryFilter => ({
+  name: category,
+  keep: keepRateForCategory(category, {
+    standard: activeServiceList(config.standardServiceCodes),
+    express: activeServiceList(config.expressServiceCodes),
+  }),
+})
+
+interface CategoryFilter {
+  name: ShippingCategory
+  keep: (rate: SkydropxRate) => boolean
+}
+
 export default class SkydropxFulfillmentProviderService extends AbstractFulfillmentProviderService {
   static identifier = SKYDROPX_IDENTIFIER
 
@@ -790,7 +838,10 @@ export default class SkydropxFulfillmentProviderService extends AbstractFulfillm
   }
 
   async getFulfillmentOptions(): Promise<FulfillmentOption[]> {
-    return [{ id: OPTION_ID, name: "Envío estándar" }]
+    return [
+      { id: SKYDROPX_STANDARD_OPTION_ID, name: "Envío estándar" },
+      { id: SKYDROPX_EXPRESS_OPTION_ID, name: "Envío express" },
+    ]
   }
 
   async canCalculate(_data?: unknown): Promise<boolean> {
@@ -798,7 +849,7 @@ export default class SkydropxFulfillmentProviderService extends AbstractFulfillm
   }
 
   async validateOption(data: Record<string, unknown>): Promise<boolean> {
-    return data.id === OPTION_ID
+    return categoryForOption(data.id) !== undefined
   }
 
   async validateFulfillmentData(
@@ -806,15 +857,22 @@ export default class SkydropxFulfillmentProviderService extends AbstractFulfillm
     data: Record<string, unknown>,
     _context: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
-    return { ...optionData, ...data }
+    // The option's own id wins: `data` comes from the public add-shipping-method
+    // body, and `createFulfillment` buys the label for `data.id`'s category.
+    return {
+      ...optionData,
+      ...data,
+      ...(optionData.id !== undefined ? { id: optionData.id } : {}),
+    }
   }
 
   async calculatePrice(
-    _optionData: CalculateShippingOptionPriceDTO["optionData"],
+    optionData: CalculateShippingOptionPriceDTO["optionData"],
     _data: CalculateShippingOptionPriceDTO["data"],
     context: CalculateShippingOptionPriceDTO["context"]
   ): Promise<CalculatedShippingOptionPrice> {
     const config = await this.requireConfig_()
+    const category = requireCategory(optionData?.id, config)
 
     const ctx = context as unknown as {
       shipping_address?: AddressLike
@@ -877,7 +935,8 @@ export default class SkydropxFulfillmentProviderService extends AbstractFulfillm
           deadline
         ),
       "storefront",
-      allowed
+      allowed,
+      categoryFilter(category, config)
     )
 
     const rate = selectCheapestRate(rates)
@@ -898,6 +957,9 @@ export default class SkydropxFulfillmentProviderService extends AbstractFulfillm
     fulfillment: Record<string, any>
   ): Promise<CreateFulfillmentResult> {
     const config = await this.requireConfig_()
+    // Before any API call: buying a label in a category the customer did not
+    // pay for is worse than not buying one.
+    const category = requireCategory(data?.id, config)
     const client = this.getClient_(config)
 
     const orderItems: Record<string, any>[] = order?.items ?? []
@@ -991,7 +1053,8 @@ export default class SkydropxFulfillmentProviderService extends AbstractFulfillm
             quoteDeadline
           ),
         "admin",
-        allowed
+        allowed,
+        categoryFilter(category, config)
       )
       const rate = selectCheapestRate(rates)
 
@@ -1160,6 +1223,7 @@ export default class SkydropxFulfillmentProviderService extends AbstractFulfillm
           ...(data ?? {}),
           shipment_id: shipment.id,
           rate_id: rate.id,
+          carrier: rate.provider_name,
           tracking_number: trackingNumber,
           label_url: labelUrl,
           // Marks the fulfillment as awaiting its label, so whatever completes it
@@ -1518,7 +1582,9 @@ export default class SkydropxFulfillmentProviderService extends AbstractFulfillm
      * path can price or buy an excluded carrier even if Skydropx ignores
      * `requested_carriers` (not proven end to end; see tasks TC11.3).
      */
-    appliedAllowlist?: string[]
+    appliedAllowlist?: string[],
+    /** Shipping category (Standard / Express); applied after the allowlist. */
+    category?: CategoryFilter
   ): Promise<SkydropxRate[]> {
     let rates: SkydropxRate[]
     try {
@@ -1542,11 +1608,23 @@ export default class SkydropxFulfillmentProviderService extends AbstractFulfillm
     }
 
     const allowedSet = appliedAllowlist?.length ? new Set(appliedAllowlist) : undefined
-    const usable = rates.filter(
+    const allowedRates = rates.filter(
       (rate) =>
         isUsableRate(rate) &&
         (!allowedSet || allowedSet.has(String(rate.provider_name).toLowerCase()))
     )
+    const usable = category ? allowedRates.filter(category.keep) : allowedRates
+    if (allowedRates.length && !usable.length && category) {
+      // The carriers quoted fine; the category lists matched none of them.
+      this.logger_.warn(
+        `Skydropx returned no rates in the ${category.name} shipping category. ` +
+          "Check the Standard/Express service codes in the Skydropx provider settings."
+      )
+      throw new MedusaError(
+        MedusaError.Types.UNEXPECTED_STATE,
+        "Skydropx returned no usable rates for this shipment."
+      )
+    }
     if (!usable.length) {
       // C4 diagnostic. Without it a misconfigured allowlist and a genuinely
       // unserviceable destination are indistinguishable — and the

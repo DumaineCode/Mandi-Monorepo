@@ -248,16 +248,18 @@ describe("SkydropxFulfillmentProviderService (PRO)", () => {
       expect(SkydropxFulfillmentProviderService.identifier).toBe("skydropx")
     })
 
-    it("getFulfillmentOptions returns the single skydropx-standard option", async () => {
+    it("getFulfillmentOptions returns the standard and express options", async () => {
       const { service } = makeService()
       await expect(service.getFulfillmentOptions()).resolves.toEqual([
         { id: "skydropx-standard", name: "Envío estándar" },
+        { id: "skydropx-express", name: "Envío express" },
       ])
     })
 
-    it("validateOption accepts skydropx-standard and rejects unknown ids", async () => {
+    it("validateOption accepts both skydropx options and rejects unknown ids", async () => {
       const { service } = makeService()
       await expect(service.validateOption(OPTION_DATA)).resolves.toBe(true)
+      await expect(service.validateOption({ id: "skydropx-express" })).resolves.toBe(true)
       await expect(service.validateOption({ id: "other" })).resolves.toBe(false)
     })
   })
@@ -2124,6 +2126,191 @@ describe("SkydropxFulfillmentProviderService (PRO)", () => {
         const adminError = await rejectionOf(buyLabel(service))
         expect(adminError.message).toContain("sky_live_abc123")
       })
+    })
+  })
+
+  describe("shipping categories (standard / express)", () => {
+    const EXPRESS = { id: "skydropx-express" }
+    const categoryRates = [
+      { id: "r_dhl_std", provider_name: "dhl", provider_service_code: "standard", total: "150", days: 2, success: true },
+      { id: "r_dhl_exp", provider_name: "dhl", provider_service_code: "express", total: "300", days: 1, success: true },
+      { id: "r_fdx_ovn", provider_name: "fedex", provider_service_code: "standard_overnight", total: "260", days: 1, success: true },
+      { id: "r_fdx_gnd", provider_name: "fedex", provider_service_code: "fedex_ground", total: "120", days: 4, success: true },
+    ]
+    const LISTS = {
+      expressServiceCodes: ["dhl:express", "fedex:standard_overnight"],
+    }
+
+    const fulfillmentItems = [{ quantity: 2, line_item_id: "li_1" }] as any[]
+    const order = {
+      display_id: 7,
+      email: "buyer@example.com",
+      items: [
+        {
+          id: "li_1",
+          variant: { weight: 500, length: 10, width: 10, height: 10 },
+        },
+      ],
+      shipping_address: {
+        first_name: "Ana",
+        last_name: "Pérez",
+        address_1: "Calle 1",
+        city: "Monterrey",
+        province: "Nuevo León",
+        postal_code: "64000",
+        country_code: "mx",
+        phone: "8112345678",
+      },
+      shipping_methods: [{ amount: 260 }],
+    }
+    const fulfillment = { location_id: "sloc_1" } as any
+
+    const successShipment = {
+      data: {
+        id: "shp_1",
+        type: "shipment",
+        attributes: { workflow_status: "success", master_tracking_number: "TRK1" },
+      },
+      included: [
+        {
+          type: "package",
+          attributes: { tracking_number: "TRK1", label_url: "https://labels.example/1.pdf" },
+        },
+      ],
+    }
+
+    const postsTo = (path: string) =>
+      fetchMock.mock.calls.filter(
+        ([u, i]) => String(u).includes(path) && (i as RequestInit).method === "POST"
+      )
+
+    const lastBody = (path: string) => {
+      const calls = postsTo(path)
+      return JSON.parse((calls[calls.length - 1][1] as RequestInit).body as string)
+    }
+
+    it("prices express from the cheapest rate on the express list", async () => {
+      mockApi(fetchMock, { "POST /quotations": completedQuotation(categoryRates) })
+      const { service } = makeService(LISTS)
+
+      const price = await service.calculatePrice(EXPRESS, {}, cartContext())
+
+      expect(price.calculated_amount).toBe(260)
+    })
+
+    it("prices standard from the cheapest rate that is not express when no standard list is set", async () => {
+      mockApi(fetchMock, { "POST /quotations": completedQuotation(categoryRates) })
+      const { service } = makeService(LISTS)
+
+      const price = await service.calculatePrice(OPTION_DATA, {}, cartContext())
+
+      expect(price.calculated_amount).toBe(120)
+    })
+
+    it("prices standard only from the standard list when one is set", async () => {
+      mockApi(fetchMock, { "POST /quotations": completedQuotation(categoryRates) })
+      const { service } = makeService({ ...LISTS, standardServiceCodes: ["dhl:standard"] })
+
+      const price = await service.calculatePrice(OPTION_DATA, {}, cartContext())
+
+      expect(price.calculated_amount).toBe(150)
+    })
+
+    it("keeps the pre-change cheapest-of-all standard price when no lists are set", async () => {
+      mockApi(fetchMock, { "POST /quotations": completedQuotation(categoryRates) })
+      const { service } = makeService()
+
+      const price = await service.calculatePrice(OPTION_DATA, {}, cartContext())
+
+      expect(price.calculated_amount).toBe(120)
+    })
+
+    it("refuses to quote an unknown option id instead of pricing it as standard", async () => {
+      mockApi(fetchMock, { "POST /quotations": completedQuotation(categoryRates) })
+      const { service } = makeService(LISTS)
+
+      await expect(
+        service.calculatePrice({ id: "other" }, {}, cartContext())
+      ).rejects.toMatchObject({ type: MedusaError.Types.INVALID_DATA })
+    })
+
+    it("blames the shipping category, not the carrier allowlist, when only the category is empty", async () => {
+      mockApi(fetchMock, { "POST /quotations": completedQuotation(categoryRates) })
+      const { service, logger } = makeService({
+        allowedCarriers: ["dhl", "fedex"],
+        expressServiceCodes: ["estafeta:next_day"],
+      })
+
+      await expect(service.calculatePrice(EXPRESS, {}, cartContext())).rejects.toMatchObject({
+        message: "Skydropx returned no usable rates for this shipment.",
+      })
+      const warned = (logger.warn as jest.Mock).mock.calls.map(([m]) => String(m)).join("\n")
+      expect(warned).toContain("express")
+      expect(warned).not.toContain("Verify those carrier tokens")
+    })
+
+    it("keeps the option's own category when client-supplied method data claims another", async () => {
+      const { service } = makeService(LISTS)
+
+      const merged = await service.validateFulfillmentData(
+        OPTION_DATA,
+        { id: "skydropx-express", note: "kept" },
+        {}
+      )
+
+      expect(merged).toEqual({ id: "skydropx-standard", note: "kept" })
+    })
+
+    it("refuses express before any quotation when no express list is configured", async () => {
+      mockApi(fetchMock, { "POST /quotations": completedQuotation(categoryRates) })
+      const { service } = makeService()
+
+      await expect(service.calculatePrice(EXPRESS, {}, cartContext())).rejects.toMatchObject({
+        type: MedusaError.Types.INVALID_DATA,
+      })
+      await expect(
+        service.createFulfillment(EXPRESS, fulfillmentItems, order as any, fulfillment)
+      ).rejects.toMatchObject({ type: MedusaError.Types.INVALID_DATA })
+      expect(postsTo("/quotations")).toHaveLength(0)
+    })
+
+    it("buys the label in the category the customer paid for", async () => {
+      mockApi(fetchMock, {
+        "POST /quotations": completedQuotation(categoryRates),
+        "POST /shipments": () => jsonResponse(successShipment),
+      })
+      const { service } = makeService(LISTS)
+
+      const result = await service.createFulfillment(EXPRESS, fulfillmentItems, order as any, fulfillment)
+
+      expect(lastBody("/shipments").shipment.rate_id).toBe("r_fdx_ovn")
+      // The label email names the carrier the label was bought from.
+      expect(result.data).toMatchObject({ carrier: "fedex" })
+    })
+
+    it("buys a standard label from the standard category", async () => {
+      mockApi(fetchMock, {
+        "POST /quotations": completedQuotation(categoryRates),
+        "POST /shipments": () => jsonResponse(successShipment),
+      })
+      const { service } = makeService(LISTS)
+
+      await service.createFulfillment(OPTION_DATA, fulfillmentItems, order as any, fulfillment)
+
+      expect(lastBody("/shipments").shipment.rate_id).toBe("r_fdx_gnd")
+    })
+
+    it("never buys a label when the paid category has no rates", async () => {
+      mockApi(fetchMock, {
+        "POST /quotations": completedQuotation(categoryRates),
+        "POST /shipments": () => jsonResponse(successShipment),
+      })
+      const { service } = makeService({ expressServiceCodes: ["estafeta:next_day"] })
+
+      await expect(
+        service.createFulfillment(EXPRESS, fulfillmentItems, order as any, fulfillment)
+      ).rejects.toMatchObject({ type: MedusaError.Types.UNEXPECTED_STATE })
+      expect(postsTo("/shipments")).toHaveLength(0)
     })
   })
 

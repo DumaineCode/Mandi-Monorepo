@@ -41,6 +41,9 @@ const SAMPLE_VALUES: Record<string, string> = {
   // is a realistic value, NOT a relaxed loop — that loop is the only thing
   // catching a form field the middleware schema does not know about.
   allowedCarriers: "dhl, fedex, estafeta",
+  // Same reason: service-code lists need a `carrier:service_code` shape.
+  standardServiceCodes: "dhl:standard",
+  expressServiceCodes: "dhl:express",
 }
 
 /** Every rendered field of a provider form, populated — nothing left empty. */

@@ -17,6 +17,12 @@ import {
   findCarrierTokenViolations,
   sortCarrierTokens,
 } from "../../lib/carrier-allowlist"
+import {
+  canonicalizeServiceTokens,
+  EXPRESS_SERVICES_FIELD,
+  findServiceTokenViolations,
+  STANDARD_SERVICES_FIELD,
+} from "../../lib/service-category"
 import { PROVIDER_SETTINGS_MODULE } from "../../modules/provider-settings"
 import type ProviderSettingsModuleService from "../../modules/provider-settings/service"
 import type {
@@ -65,6 +71,11 @@ export const skydropxUpsertSchema = baseSchema
     // enforced by the chained refine below, in ONE place, so the two HTTP body
     // schemas can never diverge from it.
     allowedCarriers: z.array(z.string()).optional(),
+    // Shipping category service codes (`carrier:service_code`), see
+    // lib/service-category. Case and padding are normalised on write; only the
+    // shape is enforced, by the chained refine at the tail.
+    standardServiceCodes: z.array(z.string()).optional(),
+    expressServiceCodes: z.array(z.string()).optional(),
   })
   // SSRF write-path guard (design D1): a stored non-skydropx.com baseUrl would
   // exfiltrate clientId/clientSecret via the cold-checkout OAuth token POST, so
@@ -99,6 +110,21 @@ export const skydropxUpsertSchema = baseSchema
         )
           .map((violation) => violation.message)
           .join(" "),
+    }
+  )
+  .refine(
+    (data) =>
+      [data.standardServiceCodes, data.expressServiceCodes].every(
+        (list) => list === undefined || findServiceTokenViolations(list).length === 0
+      ),
+    {
+      error: (issue) => {
+        const input = issue.input as Record<string, string[] | undefined>
+        return [STANDARD_SERVICES_FIELD, EXPRESS_SERVICES_FIELD]
+          .flatMap((field) => findServiceTokenViolations(input[field] ?? [], field))
+          .map((violation) => violation.message)
+          .join(" ")
+      },
     }
   )
 
@@ -143,6 +169,8 @@ export const PROVIDER_PUBLIC_FIELDS: Record<string, readonly string[]> = {
     "originCompany",
     "originPhone",
     "allowedCarriers",
+    "standardServiceCodes",
+    "expressServiceCodes",
   ],
   mercadopago: ["publicKey"],
 }
@@ -168,7 +196,14 @@ const PROVIDER_PUBLIC_TRANSFORMS: Record<
       const sorted = sortCarrierTokens(value as string[])
       return sorted.length > 0 ? sorted : undefined
     },
+    [STANDARD_SERVICES_FIELD]: (value) => canonicalServiceListOrAbsent(value),
+    [EXPRESS_SERVICES_FIELD]: (value) => canonicalServiceListOrAbsent(value),
   },
+}
+
+function canonicalServiceListOrAbsent(value: unknown): string[] | undefined {
+  const canonical = canonicalizeServiceTokens(value as string[])
+  return canonical.length > 0 ? canonical : undefined
 }
 
 export interface ExistingSettingSnapshot {
