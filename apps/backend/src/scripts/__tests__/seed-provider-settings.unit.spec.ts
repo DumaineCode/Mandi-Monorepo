@@ -354,6 +354,34 @@ describe("seedFromEnv", () => {
       expect(config.originZip).toBe("11000")
     })
 
+    it("warns with every dropped token when the env value has unparseable carriers", async () => {
+      const service = makeService()
+      const logger = makeLogger()
+
+      await seedFromEnv(
+        service,
+        fullEnv({ SKYDROPX_ALLOWED_CARRIERS: "dhl, paquete express, j&t" }),
+        logger
+      )
+
+      const warned = logger.warn.mock.calls.map((c) => c[0]).join(" ")
+      expect(warned).toContain("SKYDROPX_ALLOWED_CARRIERS")
+      expect(warned).toContain("paquete express")
+      expect(warned).toContain("j&t")
+    })
+
+    it("does not warn when every carrier token is valid", async () => {
+      const logger = makeLogger()
+
+      await seedFromEnv(
+        makeService(),
+        fullEnv({ SKYDROPX_ALLOWED_CARRIERS: "FEDEX, dhl" }),
+        logger
+      )
+
+      expect(logger.warn).not.toHaveBeenCalled()
+    })
+
     it("never makes the allowlist required — a deploy without it still seeds", async () => {
       const service = makeService()
       const logger = makeLogger()

@@ -74,8 +74,19 @@ export const ProviderPanel = ({
     queryClient.invalidateQueries({ queryKey: PROVIDER_SETTINGS_QUERY_KEY })
 
   const saveMutation = useMutation({
-    mutationFn: () =>
-      upsertProviderSettings(def.provider, buildUpsertBody(def, saved, form).body),
+    mutationFn: () => {
+      const { body, invalidCarriers } = buildUpsertBody(def, saved, form)
+      // Refuse rather than save a narrower list than the operator typed.
+      if (invalidCarriers.length > 0) {
+        return Promise.reject(
+          new Error(
+            `Unrecognized carrier name(s): ${invalidCarriers.join(", ")}. ` +
+              "Use lowercase letters, digits or underscores (for example: dhl, fedex). Nothing was saved."
+          )
+        )
+      }
+      return upsertProviderSettings(def.provider, body)
+    },
     onSuccess: (result) => {
       resetFrom(result)
       invalidateList()

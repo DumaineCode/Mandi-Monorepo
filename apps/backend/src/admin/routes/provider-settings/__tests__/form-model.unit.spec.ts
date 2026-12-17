@@ -431,6 +431,24 @@ describe("skydropx carrier allowlist field (slice C)", () => {
     expect(candidate.allowedCarriers).toEqual(["dhl", "estafeta", "fedex"])
   })
 
+  it("reports every token it cannot parse instead of dropping it silently", () => {
+    const { invalidCarriers } = buildUpsertBody(
+      PROVIDER_FORMS.skydropx,
+      null,
+      skydropxForm("dhl, paquete express, j&t,, Paquete-Express")
+    )
+
+    expect(invalidCarriers).toEqual(["paquete express", "j&t", "Paquete-Express"])
+  })
+
+  it("reports no invalid tokens for a valid or blank list", () => {
+    const valid = buildUpsertBody(PROVIDER_FORMS.skydropx, null, skydropxForm("DHL, fedex"))
+    const blank = buildUpsertBody(PROVIDER_FORMS.skydropx, null, skydropxForm(" , "))
+
+    expect(valid.invalidCarriers).toEqual([])
+    expect(blank.invalidCarriers).toEqual([])
+  })
+
   /**
    * Spec A4: absent is the only shape byte-identical to a row that never had the
    * key, so a blank field must omit it rather than send `[]`.
@@ -492,8 +510,10 @@ describe("skydropx carrier allowlist field (slice C)", () => {
     const help = (): string => field?.helpText ?? ""
 
     it("states the four original semantics", () => {
-      expect(help()).toMatch(/únicamente a la cotización del checkout/i) // 1
-      expect(help()).toMatch(/guías[\s\S]*no se ven afectadas/i) // 2
+      expect(help()).toMatch(/cotización del checkout y a la compra de guías/i) // 1
+      expect(help()).toMatch(/no se compra la guía/i) // 2
+      expect(help()).not.toMatch(/no se ven afectadas/i)
+      expect(help()).toMatch(/caracteres no válidos[\s\S]*no se guarda/i)
       expect(help()).toMatch(/minúsculas/i) // 3
       expect(help()).toMatch(/sin espacios/i) // 3
       expect(help()).toMatch(/vac[íi]o[\s\S]*todas las paqueterías/i) // 4

@@ -16,7 +16,7 @@
  * - Logs one outcome line per provider + a final summary. NO secret value is
  *   ever logged or written as plaintext.
  */
-import { parseCarrierCsv } from "../lib/carrier-allowlist"
+import { findUnparseableCarrierCsv, parseCarrierCsv } from "../lib/carrier-allowlist"
 import {
   createProviderSettingsCrypto,
   type ProviderSettingsCrypto,
@@ -211,6 +211,13 @@ async function seedProvider(
   if (missing.length > 0) {
     logger.warn(`[seed-provider-settings] ${provider}: skipped-incomplete — missing required env var(s): ${missing.join(", ")}. Not seeded (no partial row written).`)
     return { provider, outcome: "skipped-incomplete", missing }
+  }
+
+  if (provider === "skydropx" && present(env, "SKYDROPX_ALLOWED_CARRIERS")) {
+    const dropped = findUnparseableCarrierCsv(env.SKYDROPX_ALLOWED_CARRIERS ?? "")
+    if (dropped.length > 0) {
+      logger.warn(`[seed-provider-settings] skydropx: SKYDROPX_ALLOWED_CARRIERS has unrecognized carrier token(s) that were dropped: ${dropped.join(", ")}. Use lowercase letters, digits or underscores only.`)
+    }
   }
 
   const rowData = prepareProviderSettingRow(crypto, {

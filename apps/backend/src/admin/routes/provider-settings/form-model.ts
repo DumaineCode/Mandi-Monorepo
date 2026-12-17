@@ -49,6 +49,21 @@ export interface FieldDef {
  */
 const CARRIER_TOKEN_PATTERN = /^[a-z0-9_]+$/
 
+/**
+ * Admin-bundle copy of `findUnparseableCarrierCsv`: the tokens
+ * `canonicalizeCarrierInput` would drop, trimmed but otherwise as typed, so the
+ * panel can refuse the save and name them instead of saving a narrower list.
+ */
+export function findInvalidCarrierInput(raw: string): string[] {
+  return raw
+    .split(",")
+    .map((token) => token.trim())
+    .filter(
+      (token) =>
+        token.length > 0 && !CARRIER_TOKEN_PATTERN.test(token.toLowerCase())
+    )
+}
+
 export function canonicalizeCarrierInput(raw: string): string[] {
   const unique = new Set<string>()
   for (const token of raw.split(",")) {
@@ -213,10 +228,12 @@ export const PROVIDER_FORMS: Record<string, ProviderFormDef> = {
         optional: true,
         helpText:
           "Lista separada por comas. Si se deja vacío, se cotizan todas las " +
-          "paqueterías disponibles. La restricción aplica únicamente a la " +
-          "cotización del checkout; las guías generadas desde el panel de " +
-          "administración no se ven afectadas. Se guarda en minúsculas, sin " +
-          "espacios y ordenada alfabéticamente. Un nombre mal escrito no " +
+          "paqueterías disponibles. La restricción aplica a la cotización del " +
+          "checkout y a la compra de guías: si ninguna paquetería permitida " +
+          "cubre el destino, no se compra la guía. Se guarda en minúsculas, sin " +
+          "espacios y ordenada alfabéticamente. Si un nombre tiene caracteres " +
+          "no válidos (espacios internos, guiones, símbolos), no se guarda nada " +
+          "y se muestra un error. Un nombre bien formado pero desconocido no " +
           "genera ningún error: esa paquetería simplemente se ignora y deja " +
           "de aparecer en el checkout de forma silenciosa. Si todos los " +
           "nombres de la lista son inválidos, el checkout se queda sin " +
@@ -333,6 +350,8 @@ export interface UpsertBuild {
   body: Record<string, unknown>
   /** Required secret fields left empty — surfaced inline before/after the API round-trip. */
   missingSecrets: string[]
+  /** List-field tokens that cannot be parsed; the panel refuses to save while any remain. */
+  invalidCarriers: string[]
 }
 
 /** Build the POST body, omitting untouched secrets so same-mode saves keep them. */
@@ -345,6 +364,7 @@ export function buildUpsertBody(
     mode: form.mode,
     is_enabled: form.isEnabled,
   }
+  const invalidCarriers: string[] = []
 
   for (const field of def.fields) {
     if (field.type === "boolean") {
@@ -352,7 +372,9 @@ export function buildUpsertBody(
       continue
     }
     if (field.type === "list") {
-      const tokens = canonicalizeCarrierInput(asString(form.values[field.name]))
+      const raw = asString(form.values[field.name])
+      invalidCarriers.push(...findInvalidCarrierInput(raw))
+      const tokens = canonicalizeCarrierInput(raw)
       // Omit rather than send `[]`: absent is the only shape byte-identical to
       // a row that never had the key, which is what makes "empty means all
       // carriers" true of a saved row and not just of a fresh one (spec A4).
@@ -372,7 +394,7 @@ export function buildUpsertBody(
     .filter((f) => f.required && asString(form.values[f.name]).trim().length === 0)
     .map((f) => f.name)
 
-  return { body, missingSecrets }
+  return { body, missingSecrets, invalidCarriers }
 }
 
 /**

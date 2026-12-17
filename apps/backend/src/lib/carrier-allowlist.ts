@@ -94,6 +94,21 @@ export function canonicalizeCarrierTokens(tokens: readonly string[]): string[] {
 }
 
 /**
+ * The CSV tokens `parseCarrierCsv` would drop for being off-charset, trimmed but
+ * otherwise as typed, so a write path can name them instead of silently saving
+ * a narrower list. Blank entries (`dhl,,fedex`) are separators, not errors.
+ */
+export function findUnparseableCarrierCsv(raw: string): string[] {
+  return raw
+    .split(",")
+    .map((token) => token.trim())
+    .filter(
+      (token) =>
+        token.length > 0 && !CARRIER_TOKEN_PATTERN.test(token.toLowerCase())
+    )
+}
+
+/**
  * Splits an operator/env CSV into a canonical list. Returns `undefined` — never
  * `[]` — when nothing survives (D6): `[]` would make the seed persist an empty
  * array, and spec A4 requires "absent", the only shape byte-identical to a row
