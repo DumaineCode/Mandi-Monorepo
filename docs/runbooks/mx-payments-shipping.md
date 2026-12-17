@@ -153,6 +153,15 @@ usable payment/quote until credentials are saved.
    fallback) carries no Skydropx category, so a Skydropx fulfillment created
    for it is refused with "Unknown Skydropx shipping option." instead of
    guessing one.
+   **Automatic label purchase.** When a paid order with a Skydropx option is
+   placed, the `order-placed-skydropx-label` subscriber creates the order
+   fulfillment, which buys the label. It skips orders that are unpaid, already
+   fulfilled, or shipped with a non-Skydropx option (store pickup). It never
+   retries: if the purchase fails, the log line
+   `[skydropx-auto-label] label purchase failed for order #N` says so, and the
+   label is bought by creating the fulfillment from the admin. Do not fulfill
+   a Skydropx order by hand in the first seconds after it is placed, because
+   both paths could buy a label.
 3. **Keep the existing manual flat-rate option** in the zone. It is the
    graceful-degradation path: when a Skydropx quote fails (missing dims,
    timeout, zero rates), checkout still completes with the manual option.

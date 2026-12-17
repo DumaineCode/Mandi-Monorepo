@@ -15,7 +15,7 @@ Branch: `feat/skydropx-shipping-categories` · Delivery: ask-on-risk · Test run
 | ID | Specs | Route | Status | Evidence |
 |----|-------|-------|--------|----------|
 | T1 | S1, S2 | inline | done | 695/695 unit (OPENPAY_DISABLE_3DS unset), tsc 0, build ok, verifier blockers fixed |
-| T2 | S3 | inline | pending | |
+| T2 | S3 | inline | done | 707/707 unit, tsc 0, verifier PASS |
 | T3 | S4 | inline | pending (needs decision) | |
 
 ## Log
@@ -26,3 +26,4 @@ Branch: `feat/skydropx-shipping-categories` · Delivery: ask-on-risk · Test run
 - **L4**: Carrier allowlist branch merged into main (`353b8d1`) after review fixes (`38a1c89`, `d616a94`). Sandbox data shows DHL `express`/`standard` both `days=1` and FedEx `standard_overnight` is an overnight service, so classification uses explicit `carrier:service_code` tokens, not days or substrings.
 - **L5**: Openpay captures at charge creation (`capture: true`), so `order.placed` arrives already paid; `payment.captured` is not emitted on that path. T2 triggers on `order.placed` and checks capture.
 - **L6**: T1 verifier found: client `data.id` could override the option category (fixed: option id wins in `validateFulfillmentData`), stale middleware fixture (fixed), Express with no list still spent a quote cycle (fixed: INVALID_DATA before any API call). Recheck: focused tests RED then GREEN, full unit suite green.
+- **L7**: T2 verifier PASS. Applied advisory A1 (skip non-shipping items). Not applied: A2 (no lock between the subscriber and a manual admin fulfillment in the first seconds; documented in the runbook), A4 (pre-existing: an aborted shipment POST can still create a Skydropx shipment).
