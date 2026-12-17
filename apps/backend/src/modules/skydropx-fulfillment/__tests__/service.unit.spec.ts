@@ -2281,9 +2281,11 @@ describe("SkydropxFulfillmentProviderService (PRO)", () => {
       })
       const { service } = makeService(LISTS)
 
-      await service.createFulfillment(EXPRESS, fulfillmentItems, order as any, fulfillment)
+      const result = await service.createFulfillment(EXPRESS, fulfillmentItems, order as any, fulfillment)
 
       expect(lastBody("/shipments").shipment.rate_id).toBe("r_fdx_ovn")
+      // The label email names the carrier the label was bought from.
+      expect(result.data).toMatchObject({ carrier: "fedex" })
     })
 
     it("buys a standard label from the standard category", async () => {

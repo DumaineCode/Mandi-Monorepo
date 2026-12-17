@@ -162,6 +162,15 @@ usable payment/quote until credentials are saved.
    label is bought by creating the fulfillment from the admin. Do not fulfill
    a Skydropx order by hand in the first seconds after it is placed, because
    both paths could buy a label.
+
+   **Label emails.** When any Skydropx fulfillment is created (automatic or
+   from the admin), the `order-fulfillment-created` subscriber emails the
+   label PDF link to every address in `ORDER_NOTIFICATION_EMAIL`, or a
+   "Guía pendiente" notice while Skydropx is still generating the PDF. The
+   customer gets "Tu pedido fue enviado" with the tracking number only when
+   the label already exists and the fulfillment was not created with
+   `no_notification`. A label that finishes later is not re-announced: get it
+   from the Skydropx dashboard.
 3. **Keep the existing manual flat-rate option** in the zone. It is the
    graceful-degradation path: when a Skydropx quote fails (missing dims,
    timeout, zero rates), checkout still completes with the manual option.

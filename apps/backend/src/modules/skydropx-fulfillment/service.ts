@@ -1223,6 +1223,7 @@ export default class SkydropxFulfillmentProviderService extends AbstractFulfillm
           ...(data ?? {}),
           shipment_id: shipment.id,
           rate_id: rate.id,
+          carrier: rate.provider_name,
           tracking_number: trackingNumber,
           label_url: labelUrl,
           // Marks the fulfillment as awaiting its label, so whatever completes it
