@@ -1,7 +1,10 @@
 import type { SubscriberArgs, SubscriberConfig } from "@medusajs/framework"
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
-import { createOrderFulfillmentWorkflow } from "@medusajs/medusa/core-flows"
+import {
+  createOrderFulfillmentWorkflow,
+  createOrderShipmentWorkflow,
+} from "@medusajs/medusa/core-flows"
 import {
   AUTO_LABEL_FIELDS,
   planAutoLabel,
@@ -25,6 +28,11 @@ import {
  * fulfillment runs the Skydropx provider's `createFulfillment`, which buys the
  * label in the category the customer paid for.
  *
+ * Once the label is bought the fulfillment is also marked as shipped: the
+ * customer is emailed the tracking number at that moment, so the order should
+ * read "En camino" in their account rather than stay "Preparado" until the
+ * admin marks it by hand.
+ *
  * Never throws: the order already exists, and a retried event would only risk
  * a second label. A failure is logged and emailed; the label can then be
  * bought from the admin by creating the fulfillment by hand.
@@ -39,6 +47,16 @@ export type CreateFulfillmentRunner = (
   }
 ) => Promise<any>
 
+export type CreateShipmentRunner = (
+  container: MedusaContainer,
+  input: {
+    order_id: string
+    fulfillment_id: string
+    items: { id: string; quantity: number }[]
+    no_notification?: boolean
+  }
+) => Promise<unknown>
+
 export type BuyLabelResult =
   | { status: "created"; fulfillment: any }
   | { status: "skipped"; reason: AutoLabelSkipReason | "not-found" }
@@ -47,6 +65,10 @@ export type BuyLabelResult =
 const runCreateOrderFulfillment: CreateFulfillmentRunner = async (container, input) => {
   const { result } = await createOrderFulfillmentWorkflow(container).run({ input })
   return result
+}
+
+const runCreateOrderShipment: CreateShipmentRunner = async (container, input) => {
+  await createOrderShipmentWorkflow(container).run({ input })
 }
 
 /** Skip reasons that mean "a paid Skydropx order did not get its label". */
@@ -62,7 +84,8 @@ const SKIP_REASON_TEXT: Record<AutoLabelSkipReason, string> = {
 export async function buyLabelForPlacedOrder(
   container: MedusaContainer,
   orderId: string,
-  createFulfillment: CreateFulfillmentRunner = runCreateOrderFulfillment
+  createFulfillment: CreateFulfillmentRunner = runCreateOrderFulfillment,
+  createShipment: CreateShipmentRunner = runCreateOrderShipment
 ): Promise<BuyLabelResult> {
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
@@ -110,6 +133,7 @@ export async function buyLabelForPlacedOrder(
     logger.info(
       `[skydropx-auto-label] bought a ${plan.category} label for order #${order.display_id}`
     )
+    await markShipped(container, order, fulfillment, plan.items, createShipment)
     return { status: "created", fulfillment }
   } catch (error) {
     const message = (error as Error)?.message ?? String(error)
@@ -118,6 +142,39 @@ export async function buyLabelForPlacedOrder(
         "Create the fulfillment from the admin to retry."
     )
     return { status: "failed", error: message }
+  }
+}
+
+/**
+ * Never throws: the label is already bought, so a failure here only leaves the
+ * order "Preparado" until the admin marks it as shipped by hand.
+ */
+async function markShipped(
+  container: MedusaContainer,
+  order: any,
+  fulfillment: any,
+  items: { id: string; quantity: number }[],
+  createShipment: CreateShipmentRunner
+): Promise<void> {
+  if (!fulfillment?.id) {
+    return
+  }
+  try {
+    // The tracking email already went out from the fulfillment.created
+    // subscriber; Medusa must not send a second one.
+    await createShipment(container, {
+      order_id: order.id,
+      fulfillment_id: fulfillment.id,
+      items,
+      no_notification: true,
+    })
+  } catch (error) {
+    container
+      .resolve(ContainerRegistrationKeys.LOGGER)
+      .error(
+        `[skydropx-auto-label] label bought for order #${order.display_id} but marking it shipped failed: ` +
+          `${(error as Error)?.message ?? String(error)}. Mark it as shipped from the admin.`
+      )
   }
 }
 

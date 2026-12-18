@@ -27,8 +27,14 @@ describe("buyLabelForPlacedOrder", () => {
   it("creates the fulfillment for every item of a paid Skydropx order", async () => {
     const { container } = makeContainer(paidOrder)
     const createFulfillment = jest.fn().mockResolvedValue({ id: "ful_1", labels: [] })
+    const createShipment = jest.fn().mockResolvedValue(undefined)
 
-    const result = await buyLabelForPlacedOrder(container as any, "order_1", createFulfillment)
+    const result = await buyLabelForPlacedOrder(
+      container as any,
+      "order_1",
+      createFulfillment,
+      createShipment
+    )
 
     expect(createFulfillment).toHaveBeenCalledWith(container, {
       order_id: "order_1",
@@ -36,6 +42,55 @@ describe("buyLabelForPlacedOrder", () => {
       metadata: { auto_label: true },
     })
     expect(result).toEqual({ status: "created", fulfillment: { id: "ful_1", labels: [] } })
+  })
+
+  it("marks the new fulfillment as shipped, so the order reads as on its way", async () => {
+    const { container } = makeContainer(paidOrder)
+    const createShipment = jest.fn().mockResolvedValue(undefined)
+
+    await buyLabelForPlacedOrder(
+      container as any,
+      "order_1",
+      jest.fn().mockResolvedValue({ id: "ful_1", labels: [] }),
+      createShipment
+    )
+
+    expect(createShipment).toHaveBeenCalledWith(container, {
+      order_id: "order_1",
+      fulfillment_id: "ful_1",
+      items: [{ id: "li_1", quantity: 2 }],
+      no_notification: true,
+    })
+  })
+
+  it("keeps the bought label when marking it shipped fails, and logs the order", async () => {
+    const { container, logger } = makeContainer(paidOrder)
+    const createShipment = jest.fn().mockRejectedValue(new Error("shipment boom"))
+
+    const result = await buyLabelForPlacedOrder(
+      container as any,
+      "order_1",
+      jest.fn().mockResolvedValue({ id: "ful_1", labels: [] }),
+      createShipment
+    )
+
+    expect(result).toEqual({ status: "created", fulfillment: { id: "ful_1", labels: [] } })
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("#12"))
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("shipment boom"))
+  })
+
+  it("does not mark anything shipped when the label purchase fails", async () => {
+    const { container } = makeContainer(paidOrder)
+    const createShipment = jest.fn()
+
+    await buyLabelForPlacedOrder(
+      container as any,
+      "order_1",
+      jest.fn().mockRejectedValue(new Error("boom")),
+      createShipment
+    )
+
+    expect(createShipment).not.toHaveBeenCalled()
   })
 
   it("does not buy a label for an order that is not paid", async () => {
@@ -80,7 +135,12 @@ describe("buyLabelForPlacedOrder", () => {
   it("queries every order item column, as Medusa's own fulfillment workflow does", async () => {
     const { container, query } = makeContainer(paidOrder)
 
-    await buyLabelForPlacedOrder(container as any, "order_1", jest.fn().mockResolvedValue({}))
+    await buyLabelForPlacedOrder(
+      container as any,
+      "order_1",
+      jest.fn().mockResolvedValue({}),
+      jest.fn().mockResolvedValue(undefined)
+    )
 
     expect(query.graph).toHaveBeenCalledWith(
       expect.objectContaining({ fields: expect.arrayContaining(["items.*"]) })
