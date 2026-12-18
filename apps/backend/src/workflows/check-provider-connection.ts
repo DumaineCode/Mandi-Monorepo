@@ -1,5 +1,5 @@
 /**
- * test-provider-connection workflow (design §5): resolve candidate/stored
+ * check-provider-connection workflow (design §5): resolve candidate/stored
  * credentials → run the best-effort probe → when it passes, stamp
  * `last_verified_at` (the only mutation). Candidate credentials are never
  * persisted; composition uses `when()` — no conditionals in the composer.
@@ -20,7 +20,7 @@ export interface TestProviderConnectionWorkflowInput {
 }
 
 export const testProviderConnectionWorkflow = createWorkflow(
-  "test-provider-connection",
+  "check-provider-connection",
   function (input: TestProviderConnectionWorkflowInput) {
     const resolved = resolveProbeCredentialsStep(input)
 

@@ -126,7 +126,7 @@ export default defineMiddlewares({
       middlewares: [validateAndTransformBody(UpsertProviderSettingsBody)],
     },
     {
-      matcher: "/admin/provider-settings/:provider/test-connection",
+      matcher: "/admin/provider-settings/:provider/check-connection",
       method: "POST",
       middlewares: [validateAndTransformBody(TestProviderConnectionBody)],
     },

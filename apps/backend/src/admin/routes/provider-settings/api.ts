@@ -52,7 +52,7 @@ export async function testProviderConnection(
   candidate: Record<string, unknown>
 ): Promise<TestConnectionResult> {
   return sdk.client.fetch<TestConnectionResult>(
-    `${BASE}/${provider}/test-connection`,
+    `${BASE}/${provider}/check-connection`,
     { method: "POST", body: candidate }
   )
 }

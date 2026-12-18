@@ -101,7 +101,7 @@ medusaIntegrationTestRunner({
           ["get", "/admin/provider-settings/openpay"],
           ["post", "/admin/provider-settings/openpay"],
           ["delete", "/admin/provider-settings/openpay"],
-          ["post", "/admin/provider-settings/openpay/test-connection"],
+          ["post", "/admin/provider-settings/openpay/check-connection"],
         ] as const
 
         for (const [method, path] of paths) {
@@ -186,7 +186,7 @@ medusaIntegrationTestRunner({
         )
       })
 
-      it("runs test-connection (fetch-mocked) and stamps last_verified_at", async () => {
+      it("runs check-connection (fetch-mocked) and stamps last_verified_at", async () => {
         await api.post("/admin/provider-settings/openpay", OPENPAY_BODY, {
           headers,
         })
@@ -200,7 +200,7 @@ medusaIntegrationTestRunner({
 
         try {
           const result = await api.post(
-            "/admin/provider-settings/openpay/test-connection",
+            "/admin/provider-settings/openpay/check-connection",
             {},
             { headers }
           )
@@ -270,7 +270,7 @@ medusaIntegrationTestRunner({
         expect(afterDelete.data.mercadopago).not.toBeNull()
       })
 
-      it("fails test-connection with a reason for rejected credentials, persisting nothing", async () => {
+      it("fails check-connection with a reason for rejected credentials, persisting nothing", async () => {
         const fetchSpy = jest.spyOn(global, "fetch").mockResolvedValue({
           ok: false,
           status: 401,
@@ -280,7 +280,7 @@ medusaIntegrationTestRunner({
 
         try {
           const result = await api.post(
-            "/admin/provider-settings/openpay/test-connection",
+            "/admin/provider-settings/openpay/check-connection",
             {
               mode: "sandbox",
               merchantId: "m_candidate",

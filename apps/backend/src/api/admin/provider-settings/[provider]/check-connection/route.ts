@@ -1,5 +1,5 @@
 /**
- * POST /admin/provider-settings/:provider/test-connection (design §5/§6) —
+ * POST /admin/provider-settings/:provider/check-connection (design §5/§6) —
  * runs the best-effort probe via workflow. Body may carry candidate
  * credentials (test before save) or be empty (test stored). Returns
  * `{ ok, detail, checked_at }`; nothing is persisted except
@@ -11,7 +11,7 @@ import type {
 } from "@medusajs/framework/http"
 import { MedusaError } from "@medusajs/framework/utils"
 
-import { testProviderConnectionWorkflow } from "../../../../../workflows/test-provider-connection"
+import { testProviderConnectionWorkflow } from "../../../../../workflows/check-provider-connection"
 import type { TestProviderConnectionBody } from "../../../../middlewares"
 import { KNOWN_PROVIDERS } from "../../helpers"
 
