@@ -3,6 +3,7 @@ import React, { Suspense } from "react"
 import ImageGallery from "@modules/products/components/image-gallery"
 import ProductActions from "@modules/products/components/product-actions"
 import FavoriteButton from "@modules/products/components/favorite-button"
+import ShareButton from "@modules/products/components/share-button"
 import RelatedProducts from "@modules/products/components/related-products"
 import ProductInfo from "@modules/products/templates/product-info"
 import SkeletonRelatedProducts from "@modules/skeletons/templates/skeleton-related-products"
@@ -88,12 +89,13 @@ const ProductTemplate: React.FC<ProductTemplateProps> = ({
               </Suspense>
             </div>
 
-            <div className="mt-3">
+            <div className="mt-3 flex flex-wrap gap-3">
               <FavoriteButton
                 productId={product.id}
                 title={product.title}
                 showLabel
               />
+              <ShareButton title={product.title} />
             </div>
 
             {/* Description */}
