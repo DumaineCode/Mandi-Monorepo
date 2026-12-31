@@ -4,8 +4,8 @@ import { Metadata } from "next"
 import Link from "next/link"
 
 export const metadata: Metadata = {
-  title: "404",
-  description: "Something went wrong",
+  title: "Página no encontrada | MANDI",
+  description: "La página que buscas no existe o ya no está disponible.",
 }
 
 export default function NotFound() {
